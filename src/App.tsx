@@ -4,24 +4,7 @@ import { ArrangerTopbar, type StudioAppMode } from "./components/ArrangerTopbar"
 import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
 import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
-import { SkinWorkspace } from "./components/SkinWorkspace";
 import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
-import {
-  DEFAULT_SKIN_ID,
-  buildSkinBundleFromFiles,
-  loadDefaultSx900Skin,
-  revokeSkinBundle,
-} from "./skins/skinParser";
-import {
-  deleteStoredSkin,
-  getSavedActiveSkinId,
-  getStoredSkin,
-  listStoredSkins,
-  saveStoredSkin,
-  setSavedActiveSkinId,
-} from "./skins/skinStorage";
-import { extractSkinArchive } from "./skins/skinZip";
-import type { LoadedSkinBundle, StoredSkinMeta } from "./skins/skinTypes";
 import type {
   EngineParams,
   EngineSnapshot,
@@ -301,126 +284,6 @@ export function App() {
       }
     }
   }, [arranger.file_path, arranger.active_style_index, arranger.bpm]);
-
-  // Skin state (default: bundled YAMAHA PSR-SX900)
-  const [activeSkin, setActiveSkin] = useState<LoadedSkinBundle | null>(null);
-  const [importedSkins, setImportedSkins] = useState<StoredSkinMeta[]>([]);
-  const activeSkinRef = useRef<LoadedSkinBundle | null>(null);
-  const skinFileInputRef = useRef<HTMLInputElement | null>(null);
-  const skinFolderInputRef = useRef<HTMLInputElement | null>(null);
-
-  const applySkinBundle = useCallback((nextBundle: LoadedSkinBundle) => {
-    const prev = activeSkinRef.current;
-    activeSkinRef.current = nextBundle;
-    setActiveSkin(nextBundle);
-    setSavedActiveSkinId(nextBundle.id);
-    if (prev && prev !== nextBundle) {
-      revokeSkinBundle(prev);
-    }
-  }, []);
-
-  const loadSkinById = useCallback(
-    async (skinId: string) => {
-      try {
-        if (skinId !== DEFAULT_SKIN_ID) {
-          const rec = await getStoredSkin(skinId);
-          if (rec) {
-            const bundle = await buildSkinBundleFromFiles(rec.id, rec.name, rec.files, false);
-            applySkinBundle(bundle);
-            return;
-          }
-        }
-        const def = await loadDefaultSx900Skin();
-        applySkinBundle(def);
-      } catch (err) {
-        setStatusMsg(`Falha ao carregar skin: ${String(err)}. Restaurando padrão YAMAHA PSR-SX900.`);
-        try {
-          const def = await loadDefaultSx900Skin();
-          applySkinBundle(def);
-        } catch (fallbackErr) {
-          setStatusMsg(`Falha ao carregar skin padrão: ${String(fallbackErr)}`);
-        }
-      }
-    },
-    [applySkinBundle, setStatusMsg],
-  );
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const list = await listStoredSkins();
-      if (!alive) return;
-      setImportedSkins(list);
-      const savedId = getSavedActiveSkinId();
-      await loadSkinById(savedId);
-    })();
-    return () => {
-      alive = false;
-      revokeSkinBundle(activeSkinRef.current);
-      activeSkinRef.current = null;
-    };
-  }, [loadSkinById]);
-
-  const handleImportSkinFiles = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || fileList.length === 0) return;
-      const filesArr = Array.from(fileList);
-      try {
-        let skinName = "Skin Importada";
-        let filesMap: Record<string, Blob> = {};
-
-        const archiveFile = filesArr.find((f) => {
-          const lower = f.name.toLowerCase();
-          return lower.endsWith(".skinz") || lower.endsWith(".zip");
-        });
-
-        if (archiveFile) {
-          skinName = archiveFile.name.replace(/\.(skinz|zip)$/i, "").trim() || skinName;
-          filesMap = await extractSkinArchive(await archiveFile.arrayBuffer());
-        } else {
-          const relPath = (filesArr[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
-          if (relPath && relPath.includes("/")) {
-            skinName = relPath.split("/")[0] || skinName;
-          } else {
-            const skinFile = filesArr.find((f) => f.name.toLowerCase().endsWith(".skin"));
-            if (skinFile) {
-              skinName = skinFile.name.replace(/\.skin$/i, "").trim() || skinName;
-            }
-          }
-          for (const f of filesArr) {
-            if (!f.name || f.name.endsWith("~")) continue;
-            filesMap[f.name] = f;
-          }
-        }
-
-        const id = `imported:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const bundle = await buildSkinBundleFromFiles(id, skinName, filesMap, false);
-        await saveStoredSkin({ id, name: skinName, createdAt: Date.now(), files: filesMap });
-        setImportedSkins(await listStoredSkins());
-        applySkinBundle(bundle);
-        setStatusMsg(`Skin importada e aplicada: ${skinName}`);
-      } catch (err) {
-        setStatusMsg(`Erro ao importar skin: ${String(err)}`);
-      }
-    },
-    [applySkinBundle, setStatusMsg],
-  );
-
-  const handleDeleteActiveSkin = useCallback(async () => {
-    const cur = activeSkinRef.current;
-    if (!cur || cur.isDefault) return;
-    if (!window.confirm(`Deletar a skin importada "${cur.name}" e voltar para o padrão YAMAHA PSR-SX900?`)) {
-      return;
-    }
-    try {
-      await deleteStoredSkin(cur.id);
-      setImportedSkins(await listStoredSkins());
-      await loadSkinById(DEFAULT_SKIN_ID);
-      setStatusMsg(`Skin "${cur.name}" removida. Skin padrão YAMAHA PSR-SX900 restaurada.`);
-    } catch (err) {
-      setStatusMsg(`Erro ao deletar skin: ${String(err)}`);
-    }
-  }, [loadSkinById, setStatusMsg]);
 
   useEffect(() => {
     if (!engineClient.hasLiveBackend()) return;
@@ -1556,229 +1419,102 @@ export function App() {
         bufferBusy={bufferBusy}
         onMasterVolumeChange={handleMasterVolumeChange}
         onBufferSizeChange={handleBufferSizeChange}
-        activeSkinId={activeSkin?.id ?? DEFAULT_SKIN_ID}
-        activeSkinName={activeSkin?.name}
-        importedSkins={importedSkins}
-        onSelectSkin={(id) => {
-          void loadSkinById(id);
-        }}
-        onImportSkinFile={() => skinFileInputRef.current?.click()}
-        onImportSkinFolder={() => skinFolderInputRef.current?.click()}
-        onDeleteActiveSkin={() => {
-          void handleDeleteActiveSkin();
-        }}
-      />
-
-      <input
-        ref={skinFileInputRef}
-        type="file"
-        accept=".Skinz,.skinz,.zip,.Skin,.skin,.Part,.part,.jpg,.jpeg,.png"
-        multiple
-        style={{ display: "none" }}
-        onChange={(e) => {
-          void handleImportSkinFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
-      <input
-        ref={skinFolderInputRef}
-        type="file"
-        multiple
-        // @ts-expect-error webkitdirectory is supported in Chromium/WebKitGTK
-        webkitdirectory=""
-        style={{ display: "none" }}
-        onChange={(e) => {
-          void handleImportSkinFiles(e.target.files);
-          e.target.value = "";
-        }}
       />
 
       {logsOpen && <LogsDialog entries={logs} telemetry={telemetry} onClear={() => setLogs([])} onClose={() => setLogsOpen(false)} />}
       {velocityOpen && <VelocitySettings config={midiConfig} onChange={handleVelocityCurve} onClose={() => setVelocityOpen(false)} />}
 
       <main className="arranger-workspace arranger-workspace-skin">
-        {activeSkin && !activeSkin.isDefault ? (
-          <SkinWorkspace
-            skin={activeSkin}
-            arranger={arranger}
-            midiConfig={midiConfig}
-            masterVolumeDb={masterVolumeDb}
-            sustainOn={sustainOn}
-            activeNotes={telemetry?.active_notes ?? []}
-            canStepStyle={canStepStyle}
-            velocitySettingsReady={midiConfigReady}
-            styleControlHidden={styleControlHidden}
-            originalBpm={originalBpm}
-            onToggleStyleControl={() => setStyleControlHidden((prev) => !prev)}
-            onResetTempo={() => {
-              void handleBpmChange(originalBpm);
-            }}
-            onStopPlayback={() => {
-              void handleStopPlayback();
-            }}
-            onExitApp={() => {
-              void handleExitApp();
-            }}
-            onVelocityCurveChange={handleVelocityCurve}
-            onTogglePlay={() => {
-              void handleTogglePlay();
-            }}
-            onSectionClick={(sec) => {
-              void handleSectionClick(sec);
-            }}
-            onTransportFlag={(field, val) => {
-              void handleTransportFlag(field, val);
-            }}
-            onBpmChange={(bpmVal) => {
-              void handleBpmChange(bpmVal);
-            }}
-            onTempoLockToggle={() => {
-              void handleTempoLockToggle();
-            }}
-            onMasterVolumeChange={handleMasterVolumeChange}
-            onTrackVolumeChange={(slot, vol) => {
-              void handleTrackVolume(slot, vol);
-            }}
-            onVoiceChange={(
+        <NativeArrangerConsole
+          arranger={arranger}
+          midiConfig={midiConfig}
+          masterVolumeDb={masterVolumeDb}
+          peakL={telemetry?.peak_l ?? 0}
+          peakR={telemetry?.peak_r ?? 0}
+          sustainOn={sustainOn}
+          activeNotes={telemetry?.active_notes ?? []}
+          canStepStyle={canStepStyle}
+          velocitySettingsReady={midiConfigReady}
+          styleControlHidden={styleControlHidden}
+          originalBpm={originalBpm}
+          onToggleStyleControl={() => setStyleControlHidden((prev) => !prev)}
+          onResetTempo={() => {
+            void handleBpmChange(originalBpm);
+          }}
+          onStopPlayback={() => {
+            void handleStopPlayback();
+          }}
+          onExitApp={() => {
+            void handleExitApp();
+          }}
+          onVelocityCurveChange={handleVelocityCurve}
+          onTogglePlay={() => {
+            void handleTogglePlay();
+          }}
+          onSectionClick={(sec) => {
+            void handleSectionClick(sec);
+          }}
+          onTransportFlag={(field, val) => {
+            void handleTransportFlag(field, val);
+          }}
+          onBpmChange={(bpmVal) => {
+            void handleBpmChange(bpmVal);
+          }}
+          onTempoLockToggle={() => {
+            void handleTempoLockToggle();
+          }}
+          onMasterVolumeChange={handleMasterVolumeChange}
+          onTrackVolumeChange={(slot, vol) => {
+            void handleTrackVolume(slot, vol);
+          }}
+          onVoiceChange={(
+            slot,
+            instIdx,
+            splitKey,
+            splitEnabled,
+            chordScanLower,
+            chordScanUpper,
+            upperOctave,
+            transpose,
+            chordMode,
+          ) => {
+            void handleVoiceChange(
               slot,
               instIdx,
-              splitKey,
-              splitEnabled,
-              chordScanLower,
-              chordScanUpper,
-              upperOctave,
-              transpose,
+              splitKey ?? null,
+              splitEnabled ?? null,
+              chordScanLower ?? null,
+              chordScanUpper ?? null,
+              upperOctave ?? null,
+              transpose ?? null,
               chordMode,
-            ) => {
-              void handleVoiceChange(
-                slot,
-                instIdx,
-                splitKey ?? null,
-                splitEnabled ?? null,
-                chordScanLower ?? null,
-                chordScanUpper ?? null,
-                upperOctave ?? null,
-                transpose ?? null,
-                chordMode,
-              );
-            }}
-            onApplyOts={(otsIdx) => {
-              void handleApplyOts(otsIdx);
-            }}
-            onToggleSustain={handleToggleSustain}
-            onPanic={handlePanic}
-            onPrevStyle={() => handleStepStyle(-1)}
-            onNextStyle={() => handleStepStyle(1)}
-            onPickInstrumentDialog={() => {
-              void handlePickInstrumentDialog();
-            }}
-            onPickSoundfontDialog={() => {
-              void handlePickSoundfontDialog();
-            }}
-            onOpenVelocitySettings={() => setVelocityOpen(true)}
-            onNoteOn={(note, vel) => {
-              if (engineClient.hasLiveBackend()) {
-                engineClient.noteOn(note, vel).catch(() => {});
-              }
-            }}
-            onNoteOff={(note) => {
-              if (engineClient.hasLiveBackend()) {
-                engineClient.noteOff(note).catch(() => {});
-              }
-            }}
-          />
-        ) : (
-          <NativeArrangerConsole
-            arranger={arranger}
-            midiConfig={midiConfig}
-            masterVolumeDb={masterVolumeDb}
-            peakL={telemetry?.peak_l ?? 0}
-            peakR={telemetry?.peak_r ?? 0}
-            sustainOn={sustainOn}
-            activeNotes={telemetry?.active_notes ?? []}
-            canStepStyle={canStepStyle}
-            velocitySettingsReady={midiConfigReady}
-            styleControlHidden={styleControlHidden}
-            originalBpm={originalBpm}
-            onToggleStyleControl={() => setStyleControlHidden((prev) => !prev)}
-            onResetTempo={() => {
-              void handleBpmChange(originalBpm);
-            }}
-            onStopPlayback={() => {
-              void handleStopPlayback();
-            }}
-            onExitApp={() => {
-              void handleExitApp();
-            }}
-            onVelocityCurveChange={handleVelocityCurve}
-            onTogglePlay={() => {
-              void handleTogglePlay();
-            }}
-            onSectionClick={(sec) => {
-              void handleSectionClick(sec);
-            }}
-            onTransportFlag={(field, val) => {
-              void handleTransportFlag(field, val);
-            }}
-            onBpmChange={(bpmVal) => {
-              void handleBpmChange(bpmVal);
-            }}
-            onTempoLockToggle={() => {
-              void handleTempoLockToggle();
-            }}
-            onMasterVolumeChange={handleMasterVolumeChange}
-            onTrackVolumeChange={(slot, vol) => {
-              void handleTrackVolume(slot, vol);
-            }}
-            onVoiceChange={(
-              slot,
-              instIdx,
-              splitKey,
-              splitEnabled,
-              chordScanLower,
-              chordScanUpper,
-              upperOctave,
-              transpose,
-              chordMode,
-            ) => {
-              void handleVoiceChange(
-                slot,
-                instIdx,
-                splitKey ?? null,
-                splitEnabled ?? null,
-                chordScanLower ?? null,
-                chordScanUpper ?? null,
-                upperOctave ?? null,
-                transpose ?? null,
-                chordMode,
-              );
-            }}
-            onApplyOts={(otsIdx) => {
-              void handleApplyOts(otsIdx);
-            }}
-            onToggleSustain={handleToggleSustain}
-            onPanic={handlePanic}
-            onPrevStyle={() => handleStepStyle(-1)}
-            onNextStyle={() => handleStepStyle(1)}
-            onPickInstrumentDialog={() => {
-              void handlePickInstrumentDialog();
-            }}
-            onPickSoundfontDialog={() => {
-              void handlePickSoundfontDialog();
-            }}
-            onOpenVelocitySettings={() => setVelocityOpen(true)}
-            onNoteOn={(note, vel) => {
-              if (engineClient.hasLiveBackend()) {
-                engineClient.noteOn(note, vel).catch(() => {});
-              }
-            }}
-            onNoteOff={(note) => {
-              if (engineClient.hasLiveBackend()) {
-                engineClient.noteOff(note).catch(() => {});
-              }
-            }}
-          />
-        )}
+            );
+          }}
+          onApplyOts={(otsIdx) => {
+            void handleApplyOts(otsIdx);
+          }}
+          onToggleSustain={handleToggleSustain}
+          onPanic={handlePanic}
+          onPrevStyle={() => handleStepStyle(-1)}
+          onNextStyle={() => handleStepStyle(1)}
+          onPickInstrumentDialog={() => {
+            void handlePickInstrumentDialog();
+          }}
+          onPickSoundfontDialog={() => {
+            void handlePickSoundfontDialog();
+          }}
+          onOpenVelocitySettings={() => setVelocityOpen(true)}
+          onNoteOn={(note, vel) => {
+            if (engineClient.hasLiveBackend()) {
+              engineClient.noteOn(note, vel).catch(() => {});
+            }
+          }}
+          onNoteOff={(note) => {
+            if (engineClient.hasLiveBackend()) {
+              engineClient.noteOff(note).catch(() => {});
+            }
+          }}
+        />
       </main>
 
       <footer className="keyboard-dock keyboard-dock-compact">
