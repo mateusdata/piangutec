@@ -722,6 +722,24 @@ pub fn show_main_window(window: tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
+    let current = window.is_fullscreen().map_err(|e| e.to_string())?;
+    let next = !current;
+    window.set_fullscreen(next).map_err(|e| e.to_string())?;
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn exit_application(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+) {
+    let _ = engine.set_arranger_transport(false, None, None, None, None);
+    engine.all_notes_off();
+    app.exit(0);
+}
+
+#[tauri::command]
 pub async fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
     tauri::async_runtime::spawn_blocking(crate::kontakt::list_kontakt_packages)
         .await

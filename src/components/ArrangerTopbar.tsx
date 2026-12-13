@@ -6,12 +6,16 @@ import {
   FileMusic,
   FolderOpen,
   Minus,
+  Palette,
   Plus,
   Settings2,
+  Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import { SearchableSelect } from "./SearchableSelect";
+import type { StoredSkinMeta } from "../skins/skinTypes";
+import { DEFAULT_SKIN_ID, DEFAULT_SKIN_NAME } from "../skins/skinParser";
 import type {
   EngineTelemetry,
   MidiPortInfo,
@@ -59,6 +63,13 @@ export interface ArrangerTopbarProps {
   bufferBusy: boolean;
   onMasterVolumeChange: (nextDb: number) => void;
   onBufferSizeChange: (nextSize: number) => void;
+  activeSkinId?: string;
+  activeSkinName?: string;
+  importedSkins?: StoredSkinMeta[];
+  onSelectSkin?: (skinId: string) => void;
+  onImportSkinFile?: () => void;
+  onImportSkinFolder?: () => void;
+  onDeleteActiveSkin?: () => void;
 }
 
 const FORMAT_FILTER_OPTIONS: { id: LibraryFormatFilter; label: string }[] = [
@@ -129,6 +140,12 @@ export function ArrangerTopbar({
   bufferBusy,
   onMasterVolumeChange,
   onBufferSizeChange,
+  activeSkinId = DEFAULT_SKIN_ID,
+  importedSkins = [],
+  onSelectSkin,
+  onImportSkinFile,
+  onImportSkinFolder,
+  onDeleteActiveSkin,
 }: ArrangerTopbarProps) {
   const webBuffer = telemetry?.web_audio_buffer;
   const observedWebBuffer = telemetry?.buffer_size || 128;
@@ -313,6 +330,60 @@ export function ArrangerTopbar({
                 >
                   <X size={13} /> Limpar pasta
                 </button>
+              </>
+            )}
+            {(onImportSkinFile || onImportSkinFolder) && (
+              <>
+                <div className="tools-menu-divider" />
+                <div className="tools-menu-section">
+                  <label className="tools-menu-label" htmlFor="skin-select">
+                    Skin da Interface
+                  </label>
+                  <select
+                    id="skin-select"
+                    aria-label="Skin da Interface"
+                    className="studio-select studio-select-sm tools-menu-select"
+                    value={activeSkinId}
+                    onChange={(e) => onSelectSkin?.(e.target.value)}
+                  >
+                    <option value={DEFAULT_SKIN_ID}>{DEFAULT_SKIN_NAME}</option>
+                    {importedSkins.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {onImportSkinFile && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={onImportSkinFile}
+                    title="Importar arquivo .Skinz (.zip) ou arquivos soltos .Skin/.jpg/.png"
+                  >
+                    <Palette size={13} /> Importar Skin (.Skinz / .Skin)
+                  </button>
+                )}
+                {onImportSkinFolder && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={onImportSkinFolder}
+                    title="Importar pasta contendo arquivo .Skin, .Part e imagens"
+                  >
+                    <FolderOpen size={13} /> Importar Pasta de Skin
+                  </button>
+                )}
+                {onDeleteActiveSkin && activeSkinId !== DEFAULT_SKIN_ID && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-subtle"
+                    onClick={onDeleteActiveSkin}
+                    title="Deletar a skin importada atual e voltar para o padrão YAMAHA PSR-SX900"
+                  >
+                    <Trash2 size={13} /> Deletar skin atual
+                  </button>
+                )}
               </>
             )}
           </div>

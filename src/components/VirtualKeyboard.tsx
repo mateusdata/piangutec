@@ -5,6 +5,7 @@ interface VirtualKeyboardProps {
   extendedRange: boolean;
   splitKey?: number;
   splitEnabled?: boolean;
+  skinMode?: boolean;
   onNoteOn: (note: number, velocity: number) => void;
   onNoteOff: (note: number) => void;
 }
@@ -81,6 +82,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   extendedRange,
   splitKey = 54,
   splitEnabled = false,
+  skinMode = false,
   onNoteOn,
   onNoteOff,
 }) => {
@@ -190,8 +192,14 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   };
 
   return (
-    <div className="piano-keys-scroll" data-testid="virtual-keyboard">
-      <div className="piano-keys-track" style={{ minWidth: `${whiteKeys.length * 34}px` }}>
+    <div
+      className={`piano-keys-scroll ${skinMode ? "piano-keys-music-studio" : ""}`}
+      data-testid="virtual-keyboard"
+    >
+      <div
+        className="piano-keys-track"
+        style={skinMode ? undefined : { minWidth: `${whiteKeys.length * 34}px` }}
+      >
         {whiteKeys.map((midi) => {
           const isC = midi % 12 === 0;
           const letter = NOTE_NAMES[midi % 12];
@@ -218,9 +226,13 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
                 if (pressedLocal.has(midi)) triggerUp(midi);
               }}
             >
-              {shortcutHint && <span className="key-shortcut-hint">{shortcutHint}</span>}
-              {isC && <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>}
-              <span className={`key-note-letter ${octClass}`}>{letter}</span>
+              {!skinMode && shortcutHint && (
+                <span className="key-shortcut-hint">{shortcutHint}</span>
+              )}
+              {!skinMode && isC && (
+                <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>
+              )}
+              {!skinMode && <span className={`key-note-letter ${octClass}`}>{letter}</span>}
             </div>
           );
         })}

@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 
 export interface SearchableOption {
@@ -29,6 +30,7 @@ export interface SearchableSelectProps {
   options?: SearchableOption[];
   searchPlaceholder?: string;
   className?: string;
+  usePortal?: boolean;
 }
 
 export function SearchableSelect({
@@ -39,12 +41,15 @@ export function SearchableSelect({
   options,
   searchPlaceholder,
   className,
+  usePortal = false,
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [highlightIdx, setHighlightIdx] = useState(0);
+  const [portalPos, setPortalPos] = useState<{ top: number; left: number; width: number } | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -128,9 +133,35 @@ export function SearchableSelect({
   }, [open, allItems, value]);
 
   useEffect(() => {
+    if (!open || !usePortal) {
+      setPortalPos(null);
+      return;
+    }
+    const updatePos = () => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const popWidth = Math.max(280, Math.min(360, rect.width + 60));
+      const maxLeft = Math.max(8, window.innerWidth - popWidth - 12);
+      const left = Math.min(Math.max(8, rect.left), maxLeft);
+      const top = Math.min(rect.bottom + 4, Math.max(8, window.innerHeight - 360));
+      setPortalPos({ top, left, width: popWidth });
+    };
+    updatePos();
+    window.addEventListener("resize", updatePos);
+    window.addEventListener("scroll", updatePos, true);
+    return () => {
+      window.removeEventListener("resize", updatePos);
+      window.removeEventListener("scroll", updatePos, true);
+    };
+  }, [open, usePortal]);
+
+  useEffect(() => {
     if (!open) return;
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inContainer = containerRef.current?.contains(target);
+      const inPopover = popoverRef.current?.contains(target);
+      if (!inContainer && !inPopover) {
         setOpen(false);
       }
     };
@@ -223,61 +254,100 @@ export function SearchableSelect({
         {selectedOption?.label ?? "Select..."}
       </button>
 
-      {open && (
-        <div
-          className="searchable-select-popover"
-          data-testid={`${testIdPrefix}-popover`}
-        >
-          <div className="searchable-select-search-row">
-            <Search size={13} className="searchable-select-icon" />
-            <input
-              ref={inputRef}
-              type="text"
-              className="studio-input searchable-select-input"
-              aria-label={`${ariaLabel} Search`}
-              placeholder={searchPlaceholder ?? "Pesquisar..."}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setHighlightIdx(0);
-              }}
-              onKeyDown={handleKeyDown}
-            />
-            {query.length > 0 && (
-              <button
-                type="button"
-                className="searchable-select-clear"
-                aria-label="Clear search"
-                onClick={() => {
-                  setQuery("");
-                  setHighlightIdx(0);
-                  inputRef.current?.focus();
-                }}
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
+      {open &&
+        (() => {
+          const popoverEl = (
+            <div
+              ref={popoverRef}
+              className="searchable-select-popover"
+              data-testid={`${testIdPrefix}-popover`}
+              style={
+                usePortal && portalPos
+                  ? {
+                      position: "fixed",
+                      top: `${portalPos.top}px`,
+                      left: `${portalPos.left}px`,
+                      width: `${portalPos.width}px`,
+                      zIndex: 2500,
+                    }
+                  : undefined
+              }
+            >
+              <div className="searchable-select-search-row">
+                <Search size={13} className="searchable-select-icon" />
+                <input
+                  ref={inputRef}
+                  type="text"
+                  className="studio-input searchable-select-input"
+                  aria-label={`${ariaLabel} Search`}
+                  placeholder={searchPlaceholder ?? "Pesquisar..."}
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setHighlightIdx(0);
+                  }}
+                  onKeyDown={handleKeyDown}
+                />
+                {query.length > 0 && (
+                  <button
+                    type="button"
+                    className="searchable-select-clear"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setQuery("");
+                      setHighlightIdx(0);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
 
-          <div
-            ref={listRef}
-            className="searchable-select-list"
-            role="listbox"
-            aria-label={`${ariaLabel} Options`}
-          >
-            {flatFiltered.length === 0 ? (
-              <div className="searchable-select-empty">Nenhum resultado encontrado</div>
-            ) : groups && groups.length > 0 ? (
-              filteredGroups.map((group) => (
-                <div key={group.label} className="searchable-select-group">
-                  <div className="searchable-select-group-label">{group.label}</div>
-                  {group.items.map((item) => {
-                    const idx = runningIdx++;
-                    const isSelected = item.value === value;
+              <div
+                ref={listRef}
+                className="searchable-select-list"
+                role="listbox"
+                aria-label={`${ariaLabel} Options`}
+              >
+                {flatFiltered.length === 0 ? (
+                  <div className="searchable-select-empty">Nenhum resultado encontrado</div>
+                ) : groups && groups.length > 0 ? (
+                  filteredGroups.map((group) => (
+                    <div key={group.label} className="searchable-select-group">
+                      <div className="searchable-select-group-label">{group.label}</div>
+                      {group.items.map((item) => {
+                        const idx = runningIdx++;
+                        const isSelected = item.value === value;
+                        const isHighlighted = idx === highlightIdx;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className={`searchable-select-option ${isSelected ? "active" : ""} ${
+                              isHighlighted ? "highlighted" : ""
+                            }`}
+                            onMouseEnter={() => setHighlightIdx(idx)}
+                            onClick={() => selectItem(item.value)}
+                          >
+                            <span className="searchable-select-option-label">{item.label}</span>
+                            {item.sublabel && (
+                              <span className="searchable-select-option-sub">{item.sublabel}</span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))
+                ) : (
+                  filteredOptions.map((opt, idx) => {
+                    const isSelected = opt.value === value;
                     const isHighlighted = idx === highlightIdx;
                     return (
                       <button
-                        key={item.value}
+                        key={opt.value}
                         type="button"
                         role="option"
                         aria-selected={isSelected}
@@ -285,44 +355,23 @@ export function SearchableSelect({
                           isHighlighted ? "highlighted" : ""
                         }`}
                         onMouseEnter={() => setHighlightIdx(idx)}
-                        onClick={() => selectItem(item.value)}
+                        onClick={() => selectItem(opt.value)}
                       >
-                        <span className="searchable-select-option-label">{item.label}</span>
-                        {item.sublabel && (
-                          <span className="searchable-select-option-sub">{item.sublabel}</span>
+                        <span className="searchable-select-option-label">{opt.label}</span>
+                        {opt.sublabel && (
+                          <span className="searchable-select-option-sub">{opt.sublabel}</span>
                         )}
                       </button>
                     );
-                  })}
-                </div>
-              ))
-            ) : (
-              filteredOptions.map((opt, idx) => {
-                const isSelected = opt.value === value;
-                const isHighlighted = idx === highlightIdx;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className={`searchable-select-option ${isSelected ? "active" : ""} ${
-                      isHighlighted ? "highlighted" : ""
-                    }`}
-                    onMouseEnter={() => setHighlightIdx(idx)}
-                    onClick={() => selectItem(opt.value)}
-                  >
-                    <span className="searchable-select-option-label">{opt.label}</span>
-                    {opt.sublabel && (
-                      <span className="searchable-select-option-sub">{opt.sublabel}</span>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      )}
+                  })
+                )}
+              </div>
+            </div>
+          );
+          return usePortal && typeof document !== "undefined"
+            ? createPortal(popoverEl, document.body)
+            : popoverEl;
+        })()}
     </div>
   );
 }

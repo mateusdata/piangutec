@@ -86,6 +86,8 @@ pub fn run() {
             commands::cleanup_style_duplicates,
             commands::restore_style_duplicates,
             commands::show_main_window,
+            commands::toggle_fullscreen,
+            commands::exit_application,
             commands::list_kontakt_packages,
             commands::load_kontakt_package,
             commands::pick_kontakt_dialog,

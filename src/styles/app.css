@@ -2949,3 +2949,967 @@ body,
 .app-build-sep {
   opacity: 0.45;
 }
+
+/* =========================================================================
+   Sofeh .Skin / .Skinz Arranger Workspace UI
+   ========================================================================= */
+
+.arranger-workspace-skin {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  background: #08090c;
+}
+
+.keyboard-dock-compact {
+  padding: 1px 10px 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0a0c10;
+}
+
+.skin-loading-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.skin-workspace {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.skin-stage-wrap {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  background: #0b0c0f;
+}
+
+.skin-stage {
+  position: relative;
+  display: block;
+  width: 100%;
+  line-height: 0;
+  border-radius: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.skin-bg-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 60vh;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.skin-overlay {
+  position: absolute;
+  inset: 0;
+}
+
+.skin-control-group {
+  position: absolute;
+  display: grid;
+  box-sizing: border-box;
+}
+
+.skin-control {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.skin-btn {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  border-radius: 3px;
+  transition: background-color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.skin-btn-active-ctrl {
+  cursor: pointer;
+}
+
+.skin-btn-active-ctrl:hover {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.skin-btn-active-ctrl:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.skin-btn-disabled,
+.skin-btn:disabled {
+  cursor: not-allowed;
+  background: rgba(0, 0, 0, 0.18);
+  opacity: 0.65;
+}
+
+/* Authentic hardware LED overlay */
+.skin-led {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+@keyframes skin-led-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.22;
+  }
+}
+
+.skin-led-pending {
+  animation: skin-led-blink 0.45s steps(2, start) infinite;
+}
+
+/* Rotary Knobs & Data Dial */
+.skin-knob,
+.skin-dial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  border-radius: 50%;
+}
+
+.skin-knob:hover,
+.skin-dial:hover {
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.45);
+}
+
+.skin-knob-rotator {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.skin-knob-img,
+.skin-dial-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.skin-knob-dot {
+  position: absolute;
+  top: 14%;
+  left: 50%;
+  width: 12%;
+  height: 12%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: #60a5fa;
+  box-shadow: 0 0 6px #3b82f6;
+}
+
+/* Vertical Mixer Faders */
+.skin-fader-v {
+  cursor: ns-resize;
+  display: flex;
+  justify-content: center;
+}
+
+.skin-fader-thumb-v {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.skin-fader-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.skin-fader-fallback {
+  width: 82%;
+  height: 75%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #9ca3af 0%, #374151 50%, #111827 100%);
+  border: 1px solid #d1d5db;
+}
+
+/* Embedded Keyboard (when skin defines control 35) */
+.skin-control-kbd {
+  position: absolute;
+  overflow: hidden;
+  line-height: normal;
+}
+
+/* Bottom Keyboard Dock (full-width edge-to-edge Music Studio style) */
+.skin-keyboard-dock {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 145px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+/* Photorealistic Sofeh Music Studio Piano Keyboard */
+.piano-keys-music-studio {
+  width: 100%;
+  height: 100%;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  border-radius: 0 !important;
+  border: none !important;
+  border-top: none !important;
+  background: #000000 !important;
+  display: flex;
+}
+
+.piano-keys-music-studio .piano-keys-track {
+  width: 100%;
+  height: 100%;
+  min-width: 0 !important;
+  display: flex;
+  position: relative;
+  gap: 0;
+  padding: 0;
+}
+
+.piano-keys-music-studio .white-key {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-right: 1px solid #6b7280 !important;
+  border-radius: 0 0 3px 3px !important;
+  background: linear-gradient(
+    180deg,
+    #87857e 0%,
+    #c6c4bc 2.5%,
+    #dedcd5 9%,
+    #e7e5de 74%,
+    #d6d3cb 92%,
+    #bfbcb3 100%
+  ) !important;
+  box-shadow:
+    inset 0 6px 9px -4px rgba(0, 0, 0, 0.48),
+    inset 1px 0 0 rgba(255, 255, 255, 0.45),
+    inset -1px 0 0 rgba(0, 0, 0, 0.08) !important;
+  transition: background 0.04s ease, transform 0.04s ease;
+}
+
+.piano-keys-music-studio .white-key:last-of-type {
+  border-right: none !important;
+}
+
+.piano-keys-music-studio .white-key.split-chord-zone,
+.piano-keys-music-studio .white-key.split-point-edge {
+  background: linear-gradient(
+    180deg,
+    #87857e 0%,
+    #c6c4bc 2.5%,
+    #dedcd5 9%,
+    #e7e5de 74%,
+    #d6d3cb 92%,
+    #bfbcb3 100%
+  ) !important;
+  border-left: none !important;
+}
+
+.piano-keys-music-studio .white-key.active {
+  background: linear-gradient(
+    180deg,
+    #747f8f 0%,
+    #b6c2d1 10%,
+    #c8d2e0 78%,
+    #a8b5c7 100%
+  ) !important;
+  box-shadow:
+    inset 0 9px 14px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(59, 130, 246, 0.35) !important;
+  transform: translateY(1px);
+}
+
+.piano-keys-music-studio .black-key {
+  height: 62% !important;
+  top: 0 !important;
+  border-radius: 0 0 3px 3px !important;
+  border: 1px solid #050505 !important;
+  border-top: none !important;
+  background: linear-gradient(
+    90deg,
+    #020202 0%,
+    #2e2e2e 13%,
+    #111111 22%,
+    #090909 78%,
+    #2c2c2c 88%,
+    #020202 100%
+  ) !important;
+  box-shadow:
+    0 5px 8px rgba(0, 0, 0, 0.72),
+    inset 0 -9px 6px rgba(255, 255, 255, 0.16),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.95) !important;
+  transform: translateX(-50%) translateY(0);
+  transition: transform 0.045s ease, box-shadow 0.045s ease, background 0.045s ease;
+  z-index: 3;
+}
+
+.piano-keys-music-studio .black-key::after {
+  content: "";
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 3%;
+  bottom: 13%;
+  border-radius: 0 0 2px 2px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.03) 45%,
+    rgba(255, 255, 255, 0.08) 88%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  pointer-events: none;
+}
+
+.piano-keys-music-studio .black-key.active {
+  background: linear-gradient(
+    90deg,
+    #0a0f18 0%,
+    #283345 15%,
+    #151d2b 50%,
+    #283345 85%,
+    #0a0f18 100%
+  ) !important;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.8),
+    inset 0 2px 4px rgba(0, 0, 0, 0.7),
+    inset 0 -3px 3px rgba(147, 197, 253, 0.24) !important;
+  transform: translateX(-50%) translateY(2px);
+}
+
+.piano-keys-music-studio .split-divider-line {
+  width: 2px !important;
+  background: rgba(220, 38, 38, 0.36) !important;
+  box-shadow: none !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  z-index: 4 !important;
+}
+
+/* LCD Screen inside Skin (control 31) */
+.skin-control-lcd {
+  position: absolute;
+  overflow: hidden;
+  line-height: normal;
+  border-radius: 3px;
+}
+
+.skin-lcd {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(180deg, #091324 0%, #0d1b33 55%, #07101f 100%);
+  color: #e5eefc;
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  gap: 3px;
+  box-sizing: border-box;
+  font-size: clamp(9px, 0.82vw, 12px);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  overflow: hidden;
+}
+
+.skin-lcd-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  flex-shrink: 0;
+}
+
+.skin-lcd-style-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.skin-lcd-style-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.skin-lcd-style-name {
+  font-weight: 700;
+  font-size: 1.08em;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skin-lcd-style-sub {
+  font-size: 0.78em;
+  color: #93c5fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skin-lcd-step-btn,
+.skin-lcd-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 3px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.skin-lcd-step-btn:hover:not(:disabled),
+.skin-lcd-mini-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.35);
+  border-color: #60a5fa;
+}
+
+.skin-lcd-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.skin-lcd-right-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.skin-lcd-chord {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.18);
+  border: 1px solid rgba(245, 158, 11, 0.65);
+  color: #fbbf24;
+  font-weight: 800;
+  font-size: 1.05em;
+  min-width: 24px;
+  text-align: center;
+}
+
+.skin-lcd-bpm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  background: rgba(30, 58, 138, 0.45);
+  color: #bfdbfe;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.skin-lcd-bpm-btn.is-locked {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+.skin-lcd-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.skin-lcd-beats {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.skin-lcd-beat-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #1e293b;
+  border: 1px solid #475569;
+  flex-shrink: 0;
+}
+
+.skin-lcd-beat-dot.is-lit {
+  background: #22c55e;
+  border-color: #86efac;
+  box-shadow: 0 0 6px #22c55e;
+}
+
+.skin-lcd-beat-dot.is-downbeat.is-lit {
+  background: #ef4444;
+  border-color: #fca5a5;
+  box-shadow: 0 0 6px #ef4444;
+}
+
+.skin-lcd-section-badge {
+  margin-left: 3px;
+  font-size: 0.84em;
+  font-weight: 700;
+  color: #38bdf8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skin-lcd-tabs {
+  display: inline-flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.skin-lcd-tab {
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.7);
+  color: #94a3b8;
+  font-size: 0.8em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.skin-lcd-tab.active {
+  background: #2563eb;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.skin-lcd-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.skin-lcd-main-grid,
+.skin-lcd-voices-tab,
+.skin-lcd-mixer-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  height: 100%;
+}
+
+.skin-lcd-voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(59, 130, 246, 0.28);
+  border-radius: 4px;
+  padding: 3px 5px;
+}
+
+.skin-lcd-label {
+  font-size: 0.74em;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #60a5fa;
+  text-transform: uppercase;
+}
+
+.skin-lcd-voice-picker {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.skin-lcd-select {
+  flex: 1;
+  min-width: 0;
+  background: #0b1220;
+  color: #f1f5f9;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: 0.92em;
+  outline: none;
+}
+
+.skin-lcd-pair-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.skin-lcd-mini-field {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.skin-lcd-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  background: #0b1220;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+.skin-lcd-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.skin-lcd-chip,
+.skin-lcd-chip-static {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 0.8em;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.75);
+  color: #cbd5e1;
+}
+
+.skin-lcd-chip {
+  cursor: pointer;
+}
+
+.skin-lcd-chip.active {
+  background: rgba(37, 99, 235, 0.45);
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.skin-lcd-ots-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+}
+
+.skin-lcd-ots-btn {
+  padding: 2px 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  font-size: 0.8em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.skin-lcd-ots-btn.active {
+  background: #d97706;
+  border-color: #fbbf24;
+  color: #ffffff;
+}
+
+.skin-lcd-mixer-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  flex: 1;
+  min-height: 0;
+  align-items: end;
+}
+
+.skin-lcd-mixer-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.skin-lcd-fader-input {
+  width: 100%;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.skin-lcd-mute-tag {
+  width: 100%;
+  padding: 1px 2px;
+  border-radius: 2px;
+  border: 1px solid rgba(96, 165, 250, 0.4);
+  background: rgba(37, 99, 235, 0.35);
+  color: #e2e8f0;
+  font-size: 0.72em;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skin-lcd-mute-tag.muted {
+  background: rgba(127, 29, 29, 0.6);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.skin-lcd-footnote {
+  font-size: 0.78em;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btn-danger-subtle {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.btn-danger-subtle:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: #ef4444;
+}
+
+/* Crisp visible hardware knob pointer & Yamaha jog-wheel finger dimple */
+.skin-knob-pointer {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  width: 10%;
+  height: 30%;
+  min-width: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f8fafc 0%, #93c5fd 100%);
+  box-shadow: 0 0 5px rgba(147, 197, 253, 0.85);
+}
+
+.skin-dial-dimple {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  width: 22%;
+  height: 22%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #52525b 0%, #18181b 65%, #09090b 100%);
+  border: 1.5px solid rgba(228, 228, 231, 0.55);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.9),
+    0 0 6px rgba(148, 163, 184, 0.35);
+}
+
+/* Inline Split Stepper & Velocity Curve inside LCD MAIN */
+.skin-lcd-split-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.skin-lcd-split-note {
+  font-size: 0.84em;
+  font-weight: 700;
+  color: #fca5a5;
+  min-width: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.skin-lcd-vel-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(59, 130, 246, 0.22);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.skin-lcd-vel-select {
+  flex: 0 0 auto;
+  width: auto;
+  max-width: 96px;
+}
+
+.skin-lcd-vel-slider {
+  flex: 1;
+  min-width: 44px;
+  height: 12px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.skin-lcd-vel-pct {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #93c5fd;
+  min-width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visual shortcut badge (F1..F6) on skin buttons */
+.skin-shortcut-badge {
+  position: absolute;
+  left: 50%;
+  bottom: 3%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(8, 12, 20, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(7px, 0.62vw, 10px);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.2px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.skin-btn:disabled .skin-shortcut-badge {
+  opacity: 0.4;
+}
+
+/* TAB collapsed Style Control — physically removes lower panel height so keyboard expands */
+.skin-stage-collapsed {
+  overflow: hidden;
+}
+
+.skin-stage-collapsed .skin-bg-img {
+  width: 100%;
+  height: calc(100% / var(--skin-crop-ratio, 0.79365));
+  max-height: none;
+  object-fit: fill;
+}
+
+.skin-stage-collapsed .skin-overlay {
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: auto;
+  height: calc(100% / var(--skin-crop-ratio, 0.79365));
+}
+
+/* Compact SearchableSelect & organized controls inside Skin LCD */
+.skin-lcd-voice-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.skin-lcd-import-inst-btn {
+  padding: 0 5px;
+  font-size: 0.74em;
+  border-color: rgba(96, 165, 250, 0.45);
+  color: #93c5fd;
+}
+
+.skin-lcd-import-inst-btn:hover {
+  background: rgba(59, 130, 246, 0.25);
+  color: #ffffff;
+}
+
+.skin-lcd-searchable.searchable-select-wrap {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+.skin-lcd-searchable .searchable-select-trigger {
+  padding: 2px 6px;
+  font-size: 0.92em;
+  line-height: 1.25;
+  min-height: 0;
+  height: auto;
+  background: #0b1220;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  border-radius: 3px;
+  color: #f1f5f9;
+}
+
+.skin-lcd-searchable .searchable-select-trigger:hover {
+  border-color: #60a5fa;
+}
+
+.skin-lcd-inline-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.skin-lcd-inline-tag {
+  font-size: 0.76em;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-right: 1px;
+}
+
+.skin-lcd-inline-val {
+  font-size: 0.8em;
+  font-weight: 700;
+  color: #e2e8f0;
+  min-width: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}

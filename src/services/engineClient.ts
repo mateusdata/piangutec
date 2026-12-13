@@ -393,4 +393,28 @@ export const engineClient = {
     if (this.isTauri()) return invoke<void>("show_main_window");
     return getWebAdapter().showMainWindow();
   },
+
+  async toggleFullscreen(): Promise<boolean> {
+    if (this.isTauri()) {
+      return invoke<boolean>("toggle_fullscreen");
+    }
+    if (typeof document !== "undefined") {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return false;
+      }
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
+    return false;
+  },
+
+  async exitApplication(): Promise<void> {
+    if (this.isTauri()) {
+      return invoke<void>("exit_application");
+    }
+    if (typeof window !== "undefined") {
+      window.close();
+    }
+  },
 };

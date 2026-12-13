@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { engineClient } from "./services/engineClient";
 import { ArrangerTopbar, type StudioAppMode } from "./components/ArrangerTopbar";
-import { MixerPanel } from "./components/MixerPanel";
 import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
-import { LcdPanel, resolveStyWarnings } from "./components/LcdPanel";
-import { VoicesSplitPanel } from "./components/VoicesSplitPanel";
+import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
-import { VirtualKeyboard } from "./components/VirtualKeyboard";
+import { SkinWorkspace } from "./components/SkinWorkspace";
+import {
+  DEFAULT_SKIN_ID,
+  buildSkinBundleFromFiles,
+  loadDefaultSx900Skin,
+  revokeSkinBundle,
+} from "./skins/skinParser";
+import {
+  deleteStoredSkin,
+  getSavedActiveSkinId,
+  getStoredSkin,
+  listStoredSkins,
+  saveStoredSkin,
+  setSavedActiveSkinId,
+} from "./skins/skinStorage";
+import { extractSkinArchive } from "./skins/skinZip";
+import type { LoadedSkinBundle, StoredSkinMeta } from "./skins/skinTypes";
 import type {
   EngineParams,
   EngineSnapshot,
@@ -18,31 +32,6 @@ import type {
   MusicPackageSummary,
 } from "./types/engine";
 
-const SECTION_ROWS: { label: string; items: string[] }[] = [
-  { label: "Intro", items: ["Intro 1", "Intro 2", "Intro 3"] },
-  { label: "Variation", items: ["Variation 1", "Variation 2", "Variation 3", "Variation 4"] },
-  { label: "Fill / Break", items: ["Fill 1", "Fill 2", "Fill 3", "Fill 4", "Break"] },
-  { label: "Ending", items: ["Ending 1", "Ending 2", "Ending 3"] },
-];
-
-const SECTION_SHORTCUT_BY_NAME: Record<string, string> = {
-  "Intro 1": "F2",
-  "Intro 2": "F3",
-  "Intro 3": "F4",
-  "Variation 1": "F5",
-  "Variation 2": "F6",
-  "Variation 3": "F7",
-  "Variation 4": "F8",
-  "Fill 1": "F9",
-  "Fill 2": "F10",
-  "Fill 3": "F11",
-  "Fill 4": "F12",
-  Break: "Ctrl+F9",
-  "Ending 1": "Ctrl+F10",
-  "Ending 2": "Ctrl+F11",
-  "Ending 3": "Ctrl+F12",
-};
-
 const KEY_TO_SECTION: Record<string, string> = {
   F2: "Intro 1",
   F3: "Intro 2",
@@ -53,7 +42,6 @@ const KEY_TO_SECTION: Record<string, string> = {
   F8: "Variation 4",
   F9: "Fill 1",
   F10: "Fill 2",
-  F11: "Fill 3",
   F12: "Fill 4",
 };
 
@@ -290,6 +278,148 @@ export function App() {
   const midiEdited = useRef(false);
   const [toolsBusy, setToolsBusy] = useState(false);
   const toolsPending = useRef(false);
+  const [styleControlHidden, setStyleControlHidden] = useState(false);
+
+  // Track original BPM per loaded rhythm/style (never overwritten by manual BPM edits)
+  const originalBpmStyleKeyRef = useRef<string>("");
+  const [originalBpm, setOriginalBpm] = useState<number>(arranger.bpm);
+  const lastMainVariationRef = useRef<string>("Variation 1");
+
+  useEffect(() => {
+    if (arranger.active_section.startsWith("Variation")) {
+      lastMainVariationRef.current = arranger.active_section;
+    }
+  }, [arranger.active_section]);
+
+  useEffect(() => {
+    const key = `${arranger.file_path}::${arranger.active_style_index}`;
+    if (key !== originalBpmStyleKeyRef.current) {
+      originalBpmStyleKeyRef.current = key;
+      if (Number.isFinite(arranger.bpm) && arranger.bpm >= 40) {
+        setOriginalBpm(Math.round(arranger.bpm));
+      }
+    }
+  }, [arranger.file_path, arranger.active_style_index, arranger.bpm]);
+
+  // Skin state (default: bundled YAMAHA PSR-SX900)
+  const [activeSkin, setActiveSkin] = useState<LoadedSkinBundle | null>(null);
+  const [importedSkins, setImportedSkins] = useState<StoredSkinMeta[]>([]);
+  const activeSkinRef = useRef<LoadedSkinBundle | null>(null);
+  const skinFileInputRef = useRef<HTMLInputElement | null>(null);
+  const skinFolderInputRef = useRef<HTMLInputElement | null>(null);
+
+  const applySkinBundle = useCallback((nextBundle: LoadedSkinBundle) => {
+    const prev = activeSkinRef.current;
+    activeSkinRef.current = nextBundle;
+    setActiveSkin(nextBundle);
+    setSavedActiveSkinId(nextBundle.id);
+    if (prev && prev !== nextBundle) {
+      revokeSkinBundle(prev);
+    }
+  }, []);
+
+  const loadSkinById = useCallback(
+    async (skinId: string) => {
+      try {
+        if (skinId !== DEFAULT_SKIN_ID) {
+          const rec = await getStoredSkin(skinId);
+          if (rec) {
+            const bundle = await buildSkinBundleFromFiles(rec.id, rec.name, rec.files, false);
+            applySkinBundle(bundle);
+            return;
+          }
+        }
+        const def = await loadDefaultSx900Skin();
+        applySkinBundle(def);
+      } catch (err) {
+        setStatusMsg(`Falha ao carregar skin: ${String(err)}. Restaurando padrão YAMAHA PSR-SX900.`);
+        try {
+          const def = await loadDefaultSx900Skin();
+          applySkinBundle(def);
+        } catch (fallbackErr) {
+          setStatusMsg(`Falha ao carregar skin padrão: ${String(fallbackErr)}`);
+        }
+      }
+    },
+    [applySkinBundle, setStatusMsg],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const list = await listStoredSkins();
+      if (!alive) return;
+      setImportedSkins(list);
+      const savedId = getSavedActiveSkinId();
+      await loadSkinById(savedId);
+    })();
+    return () => {
+      alive = false;
+      revokeSkinBundle(activeSkinRef.current);
+      activeSkinRef.current = null;
+    };
+  }, [loadSkinById]);
+
+  const handleImportSkinFiles = useCallback(
+    async (fileList: FileList | null) => {
+      if (!fileList || fileList.length === 0) return;
+      const filesArr = Array.from(fileList);
+      try {
+        let skinName = "Skin Importada";
+        let filesMap: Record<string, Blob> = {};
+
+        const archiveFile = filesArr.find((f) => {
+          const lower = f.name.toLowerCase();
+          return lower.endsWith(".skinz") || lower.endsWith(".zip");
+        });
+
+        if (archiveFile) {
+          skinName = archiveFile.name.replace(/\.(skinz|zip)$/i, "").trim() || skinName;
+          filesMap = await extractSkinArchive(await archiveFile.arrayBuffer());
+        } else {
+          const relPath = (filesArr[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
+          if (relPath && relPath.includes("/")) {
+            skinName = relPath.split("/")[0] || skinName;
+          } else {
+            const skinFile = filesArr.find((f) => f.name.toLowerCase().endsWith(".skin"));
+            if (skinFile) {
+              skinName = skinFile.name.replace(/\.skin$/i, "").trim() || skinName;
+            }
+          }
+          for (const f of filesArr) {
+            if (!f.name || f.name.endsWith("~")) continue;
+            filesMap[f.name] = f;
+          }
+        }
+
+        const id = `imported:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const bundle = await buildSkinBundleFromFiles(id, skinName, filesMap, false);
+        await saveStoredSkin({ id, name: skinName, createdAt: Date.now(), files: filesMap });
+        setImportedSkins(await listStoredSkins());
+        applySkinBundle(bundle);
+        setStatusMsg(`Skin importada e aplicada: ${skinName}`);
+      } catch (err) {
+        setStatusMsg(`Erro ao importar skin: ${String(err)}`);
+      }
+    },
+    [applySkinBundle, setStatusMsg],
+  );
+
+  const handleDeleteActiveSkin = useCallback(async () => {
+    const cur = activeSkinRef.current;
+    if (!cur || cur.isDefault) return;
+    if (!window.confirm(`Deletar a skin importada "${cur.name}" e voltar para o padrão YAMAHA PSR-SX900?`)) {
+      return;
+    }
+    try {
+      await deleteStoredSkin(cur.id);
+      setImportedSkins(await listStoredSkins());
+      await loadSkinById(DEFAULT_SKIN_ID);
+      setStatusMsg(`Skin "${cur.name}" removida. Skin padrão YAMAHA PSR-SX900 restaurada.`);
+    } catch (err) {
+      setStatusMsg(`Erro ao deletar skin: ${String(err)}`);
+    }
+  }, [loadSkinById, setStatusMsg]);
 
   useEffect(() => {
     if (!engineClient.hasLiveBackend()) return;
@@ -900,7 +1030,22 @@ export function App() {
 
   const handleSectionClick = useCallback(async (sectionName: string) => {
     if (!engineClient.hasLiveBackend()) {
-      setArranger((prev) => ({ ...prev, active_section: sectionName, pending_section: null }));
+      setArranger((prev) => {
+        if (sectionName.startsWith("Variation")) {
+          lastMainVariationRef.current = sectionName;
+        }
+        if (
+          sectionName.startsWith("Ending") &&
+          (prev.active_section === sectionName || prev.pending_section === sectionName)
+        ) {
+          return {
+            ...prev,
+            active_section: lastMainVariationRef.current,
+            pending_section: null,
+          };
+        }
+        return { ...prev, active_section: sectionName, pending_section: null };
+      });
       return;
     }
     const nextState = await engineClient.setArrangerSection(sectionName, false);
@@ -911,13 +1056,49 @@ export function App() {
   const handleTogglePlay = useCallback(async () => {
     const nextPlay = !arranger.rhythm_playing;
     if (!engineClient.hasLiveBackend()) {
-      setArranger((prev) => ({ ...prev, rhythm_playing: nextPlay }));
+      setArranger((prev) => ({
+        ...prev,
+        rhythm_playing: nextPlay,
+        pending_section: nextPlay ? prev.pending_section : null,
+        active_section: prev.active_section.startsWith("Ending")
+          ? lastMainVariationRef.current
+          : prev.active_section,
+      }));
       return;
     }
     const nextState = await engineClient.setArrangerTransport(nextPlay, null, null, null);
     arrangerRevision.current++;
     setArranger(nextState);
   }, [arranger.rhythm_playing]);
+
+  const handleStopPlayback = useCallback(async () => {
+    if (!engineClient.hasLiveBackend()) {
+      setArranger((prev) => ({
+        ...prev,
+        rhythm_playing: false,
+        pending_section: null,
+        active_section: prev.active_section.startsWith("Ending")
+          ? lastMainVariationRef.current
+          : prev.active_section,
+      }));
+      return;
+    }
+    if (!arranger.rhythm_playing && !arranger.pending_section && !arranger.active_section.startsWith("Ending")) {
+      return;
+    }
+    const nextState = await engineClient.setArrangerTransport(false, null, null, null);
+    await engineClient.allNotesOff().catch(() => {});
+    arrangerRevision.current++;
+    setArranger(nextState);
+  }, [arranger.rhythm_playing, arranger.pending_section, arranger.active_section]);
+
+  const handleExitApp = useCallback(async () => {
+    try {
+      await engineClient.exitApplication();
+    } catch (err) {
+      setStatusMsg(`Erro ao encerrar o aplicativo: ${String(err)}`);
+    }
+  }, [setStatusMsg]);
 
   const handleTransportFlag = useCallback(
     async (field: "sync_start" | "auto_fill", val: boolean) => {
@@ -1013,21 +1194,6 @@ export function App() {
     [],
   );
 
-  const handleChordClick = useCallback(async (root: number, quality: string, label: string) => {
-    if (!engineClient.hasLiveBackend()) {
-      setArranger((prev) => ({
-        ...prev,
-        detected_chord_root: root,
-        detected_chord_quality: quality,
-        detected_chord: label,
-      }));
-      return;
-    }
-    const nextState = await engineClient.setArrangerChord(root, quality);
-    arrangerRevision.current++;
-    setArranger(nextState);
-  }, []);
-
   const handleTrackVolume = useCallback(async (slot: number, vol: number) => {
     if (!engineClient.hasLiveBackend()) {
       setArranger((prev) => {
@@ -1041,30 +1207,6 @@ export function App() {
     arrangerRevision.current++;
     setArranger(nextState);
   }, []);
-
-  const handleTrackInstrumentChange = useCallback(
-    async (trackIndex: number, instrumentIndex: number | null) => {
-      if (!engineClient.hasLiveBackend()) {
-        setArranger((prev) => {
-          const nextInsts = [...(prev.track_instruments ?? Array(8).fill(null))];
-          nextInsts[trackIndex] = instrumentIndex;
-          return { ...prev, track_instruments: nextInsts };
-        });
-        return;
-      }
-      try {
-        const nextState = await engineClient.setArrangerTrackInstrument(
-          trackIndex,
-          instrumentIndex,
-        );
-        arrangerRevision.current++;
-        setArranger(nextState);
-      } catch (err) {
-        setStatusMsg(`Falha ao alterar timbre da trilha: ${String(err)}`);
-      }
-    },
-    [],
-  );
 
   const handleApplyOts = useCallback(async (otsIndex: number) => {
     if (!engineClient.hasLiveBackend()) {
@@ -1337,6 +1479,21 @@ export function App() {
       }
 
       const key = event.key;
+      if (!event.ctrlKey && key === "F11") {
+        event.preventDefault();
+        void engineClient.toggleFullscreen().catch(() => {});
+        return;
+      }
+
+      if (!event.ctrlKey && key === "Tab") {
+        if (target && (target.tagName === "SELECT" || target.closest?.('[role="dialog"]'))) {
+          return;
+        }
+        event.preventDefault();
+        setStyleControlHidden((prev) => !prev);
+        return;
+      }
+
       if (!event.ctrlKey && key === "F1") {
         event.preventDefault();
         void handleTogglePlay();
@@ -1398,132 +1555,143 @@ export function App() {
         bufferBusy={bufferBusy}
         onMasterVolumeChange={handleMasterVolumeChange}
         onBufferSizeChange={handleBufferSizeChange}
+        activeSkinId={activeSkin?.id ?? DEFAULT_SKIN_ID}
+        activeSkinName={activeSkin?.name}
+        importedSkins={importedSkins}
+        onSelectSkin={(id) => {
+          void loadSkinById(id);
+        }}
+        onImportSkinFile={() => skinFileInputRef.current?.click()}
+        onImportSkinFolder={() => skinFolderInputRef.current?.click()}
+        onDeleteActiveSkin={() => {
+          void handleDeleteActiveSkin();
+        }}
+      />
+
+      <input
+        ref={skinFileInputRef}
+        type="file"
+        accept=".Skinz,.skinz,.zip,.Skin,.skin,.Part,.part,.jpg,.jpeg,.png"
+        multiple
+        style={{ display: "none" }}
+        onChange={(e) => {
+          void handleImportSkinFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={skinFolderInputRef}
+        type="file"
+        multiple
+        // @ts-expect-error webkitdirectory is supported in Chromium/WebKitGTK
+        webkitdirectory=""
+        style={{ display: "none" }}
+        onChange={(e) => {
+          void handleImportSkinFiles(e.target.files);
+          e.target.value = "";
+        }}
       />
 
       {logsOpen && <LogsDialog entries={logs} telemetry={telemetry} onClear={() => setLogs([])} onClose={() => setLogsOpen(false)} />}
       {velocityOpen && <VelocitySettings config={midiConfig} onChange={handleVelocityCurve} onClose={() => setVelocityOpen(false)} />}
-      <main className="arranger-workspace">
-        {/* ROW 1: Minimalist 2-Column Console (LCD & Chords | Upper 1 Voice) */}
-        <div className="arranger-console-grid arranger-console-grid-minimal">
-          <LcdPanel
+
+      <main className="arranger-workspace arranger-workspace-skin">
+        {activeSkin ? (
+          <SkinWorkspace
+            skin={activeSkin}
             arranger={arranger}
-            onTogglePlay={handleTogglePlay}
-            onBpmChange={handleBpmChange}
-            onTempoLockToggle={handleTempoLockToggle}
-            onApplyOts={handleApplyOts}
-            onChordClick={handleChordClick}
+            midiConfig={midiConfig}
+            masterVolumeDb={masterVolumeDb}
+            sustainOn={sustainOn}
+            activeNotes={telemetry?.active_notes ?? []}
+            canStepStyle={canStepStyle}
+            velocitySettingsReady={midiConfigReady}
+            styleControlHidden={styleControlHidden}
+            originalBpm={originalBpm}
+            onToggleStyleControl={() => setStyleControlHidden((prev) => !prev)}
+            onResetTempo={() => {
+              void handleBpmChange(originalBpm);
+            }}
+            onStopPlayback={() => {
+              void handleStopPlayback();
+            }}
+            onExitApp={() => {
+              void handleExitApp();
+            }}
+            onVelocityCurveChange={handleVelocityCurve}
+            onTogglePlay={() => {
+              void handleTogglePlay();
+            }}
+            onSectionClick={(sec) => {
+              void handleSectionClick(sec);
+            }}
+            onTransportFlag={(field, val) => {
+              void handleTransportFlag(field, val);
+            }}
+            onBpmChange={(bpmVal) => {
+              void handleBpmChange(bpmVal);
+            }}
+            onTempoLockToggle={() => {
+              void handleTempoLockToggle();
+            }}
+            onMasterVolumeChange={handleMasterVolumeChange}
+            onTrackVolumeChange={(slot, vol) => {
+              void handleTrackVolume(slot, vol);
+            }}
+            onVoiceChange={(
+              slot,
+              instIdx,
+              splitKey,
+              splitEnabled,
+              chordScanLower,
+              chordScanUpper,
+              upperOctave,
+              transpose,
+              chordMode,
+            ) => {
+              void handleVoiceChange(
+                slot,
+                instIdx,
+                splitKey ?? null,
+                splitEnabled ?? null,
+                chordScanLower ?? null,
+                chordScanUpper ?? null,
+                upperOctave ?? null,
+                transpose ?? null,
+                chordMode,
+              );
+            }}
+            onApplyOts={(otsIdx) => {
+              void handleApplyOts(otsIdx);
+            }}
+            onToggleSustain={handleToggleSustain}
+            onPanic={handlePanic}
             onPrevStyle={() => handleStepStyle(-1)}
             onNextStyle={() => handleStepStyle(1)}
-            canStepStyle={canStepStyle}
-          />
-
-          <VoicesSplitPanel
-            arranger={arranger}
-            onVoiceChange={handleVoiceChange}
-            onPickInstrumentDialog={handlePickInstrumentDialog}
-            sustainOn={sustainOn}
-            onToggleSustain={handleToggleSustain}
+            onPickInstrumentDialog={() => {
+              void handlePickInstrumentDialog();
+            }}
+            onPickSoundfontDialog={() => {
+              void handlePickSoundfontDialog();
+            }}
             onOpenVelocitySettings={() => setVelocityOpen(true)}
-            velocitySettingsReady={midiConfigReady}
+            onNoteOn={(note, vel) => {
+              if (engineClient.hasLiveBackend()) {
+                engineClient.noteOn(note, vel).catch(() => {});
+              }
+            }}
+            onNoteOff={(note) => {
+              if (engineClient.hasLiveBackend()) {
+                engineClient.noteOff(note).catch(() => {});
+              }
+            }}
           />
-        </div>
-
-        {/* ROW 2: Collapsible Track Mixer & SoundFont Drawer (minimized by default) */}
-        <MixerPanel
-          masterVolumeDb={masterVolumeDb}
-          trackVolumes={arranger.track_volumes}
-          trackInstruments={arranger.track_instruments}
-          instruments={arranger.instruments}
-          soundfontName={arranger.soundfont_name}
-          onMasterVolumeChange={handleMasterVolumeChange}
-          onTrackVolumeChange={handleTrackVolume}
-          onTrackInstrumentChange={handleTrackInstrumentChange}
-          onPickSoundfont={handlePickSoundfontDialog}
-        />
-
-        {/* ROW 3: Organized Rhythm Controls & 2x2 Section Grid */}
-        <section className="panel-card arranger-rhythm-strip">
-          <div className="rhythm-utility-bar">
-            <div className="arranger-transport-strip">
-              <button
-                type="button"
-                aria-pressed={arranger.sync_start}
-                className={`btn btn-xs ${arranger.sync_start ? "btn-flag-on" : ""}`}
-                onClick={() => handleTransportFlag("sync_start", !arranger.sync_start)}
-              >
-                Synchro Start
-              </button>
-
-              <button
-                type="button"
-                aria-pressed={arranger.auto_fill}
-                className={`btn btn-xs ${arranger.auto_fill ? "btn-flag-on" : ""}`}
-                onClick={() => handleTransportFlag("auto_fill", !arranger.auto_fill)}
-              >
-                Auto Fill
-              </button>
-
-              <button type="button" className="btn btn-xs" onClick={handlePanic}>
-                All Notes Off
-              </button>
-            </div>
-          </div>
-
-          <div className="sections-grid-2x2">
-            {SECTION_ROWS.map((row) => (
-              <div key={row.label} className="section-group-card">
-                <span className="section-row-tag">{row.label}</span>
-                <div className="section-buttons-row">
-                  {row.items.map((secName) => {
-                    const exists = availableSections.has(secName);
-                    const isActive = arranger.active_section === secName;
-                    const isPending = arranger.pending_section === secName;
-                    const shortcut = SECTION_SHORTCUT_BY_NAME[secName];
-                    return (
-                      <button
-                        key={secName}
-                        type="button"
-                        disabled={!exists && arranger.loaded}
-                        aria-keyshortcuts={shortcut}
-                        title={shortcut ? `${secName} (${shortcut})` : secName}
-                        className={`section-btn ${isActive ? "active" : ""} ${
-                          isPending ? "pending" : ""
-                        }`}
-                        onClick={() => handleSectionClick(secName)}
-                      >
-                        <span>{secName}</span>
-                        {shortcut && (
-                          <kbd className="shortcut-kbd" aria-hidden="true">
-                            {shortcut}
-                          </kbd>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+        ) : (
+          <div className="skin-loading-state">Carregando skin...</div>
+        )}
       </main>
 
-      <footer className="keyboard-dock">
-        <VirtualKeyboard
-          activeNotes={telemetry?.active_notes ?? []}
-          extendedRange={false}
-          splitKey={arranger.split_key}
-          splitEnabled={arranger.split_enabled}
-          onNoteOn={(note, vel) => {
-            if (engineClient.hasLiveBackend()) {
-              engineClient.noteOn(note, vel).catch(() => {});
-            }
-          }}
-          onNoteOff={(note) => {
-            if (engineClient.hasLiveBackend()) {
-              engineClient.noteOff(note).catch(() => {});
-            }
-          }}
-        />
+      <footer className="keyboard-dock keyboard-dock-compact">
         <div className="app-build-version" aria-label="Versão de compilação">
           <span>
             Piangutec v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}

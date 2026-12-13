@@ -3918,6 +3918,33 @@ impl MusicStudioArrangerEngine {
         if section_name.starts_with("Variation") {
             self.last_main_variation = section_name.to_string();
         }
+        // Toggle OFF (cancel) if the user clicks an Ending that is already pending or active.
+        if section_name.starts_with("Ending")
+            && (self.pending_section.as_deref() == Some(section_name)
+                || self.active_section == section_name)
+        {
+            let was_active_ending = self.active_section == section_name;
+            self.pending_section = None;
+            let restore = if style
+                .sections
+                .iter()
+                .any(|s| s.name == self.last_main_variation)
+            {
+                self.last_main_variation.clone()
+            } else {
+                style
+                    .sections
+                    .iter()
+                    .find(|s| s.name.starts_with("Variation"))
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| "Variation 1".to_string())
+            };
+            self.active_section = restore;
+            if was_active_ending {
+                self.current_tick = 0.0;
+            }
+            return;
+        }
         if !self.rhythm_playing || immediate {
             self.active_section = section_name.to_string();
             self.pending_section = None;
@@ -3960,8 +3987,14 @@ impl MusicStudioArrangerEngine {
         }
         if !playing {
             self.pending_section = None;
+            if self.active_section.starts_with("Ending") {
+                self.active_section = self.last_main_variation.clone();
+            }
         }
         if playing && !self.rhythm_playing {
+            if self.active_section.starts_with("Ending") {
+                self.active_section = self.last_main_variation.clone();
+            }
             self.rhythm_playing = true;
             self.current_tick = 0.0;
         } else if !playing && self.rhythm_playing {
@@ -4706,6 +4739,9 @@ impl MusicStudioArrangerEngine {
                 self.rhythm_playing = false;
                 self.pending_section = None;
                 self.current_tick = 0.0;
+                if self.active_section.starts_with("Ending") {
+                    self.active_section = self.last_main_variation.clone();
+                }
             } else {
                 if let Some(next_sec) = transition_next {
                     self.active_section = next_sec;
