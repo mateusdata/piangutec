@@ -22,6 +22,21 @@ jobs:
       - name: Generate Wasm bindings for the desktop frontend
         shell: bash
         run: bash scripts/build-wasm.sh
+      - name: Download and extract Steinberg ASIO SDK
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/asiosdk_extract"
+          curl -fsSL -L "https://www.steinberg.net/asiosdk" -o "$RUNNER_TEMP/asiosdk.zip"
+          unzip -q -o "$RUNNER_TEMP/asiosdk.zip" -d "$RUNNER_TEMP/asiosdk_extract"
+          ASIO_HEADER="$(find "$RUNNER_TEMP/asiosdk_extract" -type f -name "asio.h" | head -n 1)"
+          if [ -z "$ASIO_HEADER" ]; then
+            echo "asio.h not found after extracting Steinberg ASIO SDK" >&2
+            exit 1
+          fi
+          ASIO_DIR="$(dirname "$(dirname "$ASIO_HEADER")")"
+          ASIO_DIR_WIN="$(cygpath -w "$ASIO_DIR")"
+          echo "CPAL_ASIO_DIR=$ASIO_DIR_WIN"
+          echo "CPAL_ASIO_DIR=$ASIO_DIR_WIN" >> "$GITHUB_ENV"
       - name: Build the Windows NSIS installer
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
