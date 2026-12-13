@@ -585,17 +585,8 @@ export function NativeArrangerConsole({
 
           {/* CENTER LCD COLUMN */}
           <div className="hw-col-center">
-            <div className="hw-yamaha-brand" aria-label="YAMAHA">
-              <svg className="hw-yamaha-mark" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">
-                <circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
-                <path
-                  d="M12 3.5v17M4.8 16.2l14.4-8.4M19.2 16.2L4.8 7.8"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span>YAMAHA</span>
+            <div className="hw-yamaha-brand" aria-label="Piangutec">
+              <span>PIANGUTEC</span>
             </div>
 
             <div className="hw-lcd-bezel">
@@ -1159,10 +1150,6 @@ export function NativeArrangerConsole({
           {/* RIGHT CONTROLS COLUMN */}
           <div className="hw-col-right">
             <div className="hw-right-top-band">
-              <div className="hw-sobat-logo" aria-label="SOBAT ORG">
-                <span className="hw-sobat-top">SOBAT</span>
-                <span className="hw-sobat-org">ORG</span>
-              </div>
               <div className="hw-ctrl-cell">
                 <span className="hw-lbl">SLIDER<br />MODE</span>
                 <button type="button" className="hw-btn hw-btn-xs" disabled title="Slider Mode (não implementado)" />
@@ -1376,8 +1363,8 @@ export function NativeArrangerConsole({
               </div>
             </div>
 
-            <div className="hw-model-badge" aria-label="PSR-SX900">
-              <span className="hw-model-psr">PSR-</span>
+            <div className="hw-model-badge" aria-label="PT-SX900">
+              <span className="hw-model-psr">PT-</span>
               <span className="hw-model-sx">SX</span>
               <span className="hw-model-900">900</span>
             </div>
