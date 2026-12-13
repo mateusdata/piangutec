@@ -1838,6 +1838,16 @@ fn is_sty_extension_str(ext: &str) -> bool {
     )
 }
 
+fn is_ignored_rhythm_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(|name| {
+            let lower = name.trim().to_ascii_lowercase();
+            lower == "local" || lower == ".local"
+        })
+        .unwrap_or(false)
+}
+
 fn scan_dir_for_packages(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEntry>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -1848,6 +1858,9 @@ fn scan_dir_for_packages(dir: &Path, depth: usize, out: &mut Vec<MusicPackageEnt
         }
         let p = item.path();
         if p.is_dir() && depth > 0 {
+            if is_ignored_rhythm_dir(&p) {
+                continue;
+            }
             scan_dir_for_packages(&p, depth - 1, out);
             continue;
         }

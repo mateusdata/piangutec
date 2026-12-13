@@ -129,12 +129,26 @@ export async function pickBrowserFiles(accept: string, multiple = false): Promis
   return openFileInput({ accept, multiple });
 }
 
+export function isInsideIgnoredLocalDir(relPath: string): boolean {
+  const parts = relPath.replace(/\\/g, "/").split("/").filter(Boolean);
+  // Check intermediate directory segments (ignore filename at end)
+  for (let i = 0; i < parts.length - 1; i++) {
+    const seg = parts[i].trim().toLowerCase();
+    if (seg === "local" || seg === ".local") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function pickBrowserDirectory(): Promise<File[] | null> {
   // Always use <input webkitdirectory> instead of showDirectoryPicker():
   // Chrome's File System Access API blocks selecting Downloads/Documents/external drive roots
   // with "can't open this folder because it contains system files", whereas webkitdirectory
   // allows any user folder (and relies on native change/cancel without premature focus-cancel).
-  return openFileInput({ directory: true, multiple: true });
+  const picked = await openFileInput({ directory: true, multiple: true });
+  if (!picked) return null;
+  return picked.filter((f) => !isInsideIgnoredLocalDir(getRelativePath(f)));
 }
 
 export function getRelativePath(file: File): string {
@@ -185,7 +199,9 @@ function parentDir(relPath: string): string {
  * Per directory, prefers `.nkm` when present and falls back to `.nki` otherwise.
  */
 export function discoverKontaktBundlesInFiles(files: File[]): DiscoveredKontaktBundle[] {
-  const validFiles = files.filter((f) => !f.name.startsWith("._"));
+  const validFiles = files.filter(
+    (f) => !f.name.startsWith("._") && !isInsideIgnoredLocalDir(getRelativePath(f)),
+  );
 
   const nkmByDir = new Map<string, File[]>();
   const nkiByDir = new Map<string, File[]>();

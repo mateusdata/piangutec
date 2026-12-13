@@ -1715,6 +1715,16 @@ fn assemble_kontakt_package(
     })
 }
 
+fn is_ignored_kontakt_dir(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .map(|name| {
+            let lower = name.trim().to_ascii_lowercase();
+            lower == "local" || lower == ".local"
+        })
+        .unwrap_or(false)
+}
+
 fn scan_dir_for_kontakt(
     dir: &Path,
     depth: usize,
@@ -1730,6 +1740,9 @@ fn scan_dir_for_kontakt(
         }
         let p = entry.path();
         if p.is_dir() && depth > 0 {
+            if is_ignored_kontakt_dir(&p) {
+                continue;
+            }
             scan_dir_for_kontakt(&p, depth - 1, require_sty, out);
             continue;
         }
