@@ -37,6 +37,8 @@ jobs:
           ASIO_DIR_WIN="$(cygpath -w "$ASIO_DIR")"
           echo "CPAL_ASIO_DIR=$ASIO_DIR_WIN"
           echo "CPAL_ASIO_DIR=$ASIO_DIR_WIN" >> "$GITHUB_ENV"
+          echo "CXXFLAGS=/I$ASIO_DIR_WIN" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-I$ASIO_DIR_WIN" >> "$GITHUB_ENV"
       - name: Build the Windows NSIS installer
         env:
           LIBCLANG_PATH: C:\Program Files\LLVM\bin
