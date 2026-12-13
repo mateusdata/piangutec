@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/asiosdk_extract"
           curl -fsSL -L "https://www.steinberg.net/asiosdk" -o "$RUNNER_TEMP/asiosdk.zip"
-          unzip -q -o "$RUNNER_TEMP/asiosdk.zip" -d "$RUNNER_TEMP/asiosdk_extract"
+          7z x -y "$RUNNER_TEMP/asiosdk.zip" -o"$RUNNER_TEMP/asiosdk_extract" >/dev/null || tar -xf "$RUNNER_TEMP/asiosdk.zip" -C "$RUNNER_TEMP/asiosdk_extract"
           ASIO_HEADER="$(find "$RUNNER_TEMP/asiosdk_extract" -type f -name "asio.h" | head -n 1)"
           if [ -z "$ASIO_HEADER" ]; then
             echo "asio.h not found after extracting Steinberg ASIO SDK" >&2
