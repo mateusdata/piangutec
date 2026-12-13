@@ -3913,3 +3913,987 @@ body,
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* =========================================================================
+   Native HTML/CSS Yamaha PSR-SX900 Hardware Console (Zero Skin JPGs)
+   ========================================================================= */
+
+.hw-console-root {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background: #0d0e11;
+  color: #e5e7eb;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* Upper Chassis: Left Speaker (20.2fr) | Center Panel (59.6fr) | Right Speaker (20.2fr) */
+.hw-upper-chassis {
+  flex: 0 0 auto;
+  width: 100%;
+  height: clamp(260px, 46.5vh, 490px);
+  display: grid;
+  grid-template-columns: minmax(0, 20.2fr) minmax(0, 59.6fr) minmax(0, 20.2fr);
+  background: linear-gradient(180deg, #3c4048 0%, #30343b 48%, #262930 100%);
+  border-top: 1px solid #4e535d;
+  border-bottom: 2px solid #16181d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.hw-wing {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  background: #24272e;
+}
+
+.hw-wing-left {
+  border-right: 2px solid #17191f;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+.hw-wing-right {
+  border-left: 2px solid #17191f;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Photorealistic CSS Speaker Grille (Harmonious Charcoal + Bass Subwoofer Pulse) */
+.hw-speaker {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 52%, #3a3e47 0%, #272a31 54%, #1c1e24 100%);
+  overflow: hidden;
+}
+
+.hw-speaker-ring {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: 78%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%) scale(calc(1 + var(--spk-pulse, 0) * 0.04));
+  border-radius: 50%;
+  border: 2px solid rgba(148, 163, 184, calc(0.14 + var(--spk-pulse, 0) * 0.28));
+  box-shadow: 0 0 calc(8px + var(--spk-pulse, 0) * 18px) rgba(96, 165, 250, calc(var(--spk-pulse, 0) * 0.28));
+  transition: transform 0.055s ease-out, border-color 0.08s ease-out;
+  pointer-events: none;
+}
+
+.hw-speaker-cone {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: 72%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%) scale(calc(1 + var(--spk-pulse, 0) * 0.065));
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 50% 50%,
+    #494e58 0%,
+    #32363f 48%,
+    #414650 62%,
+    #252830 78%,
+    #1b1d23 100%
+  );
+  box-shadow:
+    inset 0 0 22px rgba(0, 0, 0, 0.72),
+    0 0 16px rgba(0, 0, 0, 0.45);
+  transition: transform 0.05s ease-out;
+}
+
+.hw-speaker-dustcap {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  width: 24%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%) scale(calc(1 + var(--spk-pulse, 0) * 0.095));
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #5c6270 0%, #343842 60%, #1f2229 100%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  transition: transform 0.045s ease-out;
+}
+
+.hw-speaker-mesh {
+  position: absolute;
+  inset: 0;
+  background-image:
+    repeating-linear-gradient(
+      45deg,
+      rgba(12, 14, 18, 0.72) 0px,
+      rgba(12, 14, 18, 0.72) 2px,
+      transparent 2px,
+      transparent 6px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(12, 14, 18, 0.72) 0px,
+      rgba(12, 14, 18, 0.72) 2px,
+      transparent 2px,
+      transparent 6px
+    ),
+    radial-gradient(circle, rgba(255, 255, 255, 0.12) 1px, transparent 1.6px);
+  background-size: auto, auto, 6px 6px;
+}
+
+.hw-speaker-vignette {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 8px 18px rgba(0, 0, 0, 0.62),
+    inset 0 -8px 18px rgba(0, 0, 0, 0.62),
+    inset 8px 0 14px rgba(0, 0, 0, 0.48),
+    inset -8px 0 14px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+}
+
+/* 8-Track Hardware Sliders Panel (Left Wing when SLIDER active) */
+.hw-sliders-panel {
+  height: 100%;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  background: linear-gradient(180deg, #24262b 0%, #181a1e 100%);
+}
+
+.hw-slider-row {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.hw-slider-channel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-height: 0;
+}
+
+.hw-slider-ch-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: clamp(6px, 0.55vw, 8px);
+  font-weight: 700;
+  line-height: 1.1;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.hw-fader-track {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  justify-content: center;
+  cursor: ns-resize;
+}
+
+.hw-fader-groove {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: #090a0d;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-fader-cap {
+  position: absolute;
+  left: 50%;
+  width: 78%;
+  height: 22%;
+  min-height: 12px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #525761 0%, #262930 45%, #e5e7eb 49%, #e5e7eb 53%, #1f2228 57%, #3a3e47 100%);
+  border: 1px solid #090a0d;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+/* Center Chassis: 3 Responsive Columns (fr units prevent overflow!) */
+.hw-center-chassis {
+  display: grid;
+  grid-template-columns: minmax(0, 26fr) minmax(0, 45fr) minmax(0, 29fr);
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: 6px 10px 6px;
+  gap: 8px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, #3c4048 0%, #31353c 55%, #272a31 100%);
+  overflow: hidden;
+}
+
+.hw-col-left,
+.hw-col-center,
+.hw-col-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.hw-col-left {
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.hw-left-top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+
+.hw-ctrl-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hw-ctrl-cell-end {
+  align-items: center;
+}
+
+.hw-lbl {
+  font-size: clamp(6.5px, 0.56vw, 8.5px);
+  font-weight: 700;
+  letter-spacing: 0.35px;
+  color: #d4d7de;
+  text-align: center;
+  line-height: 1.08;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.hw-lbl-md {
+  font-size: clamp(8px, 0.72vw, 11px);
+  letter-spacing: 0.6px;
+}
+
+.hw-lbl-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #d4d7de;
+}
+
+.hw-lbl-num {
+  font-size: clamp(6.5px, 0.55vw, 8px);
+  font-weight: 700;
+  color: #a1a6b3;
+  line-height: 1;
+}
+
+.hw-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  margin: 1px 0;
+}
+
+.hw-group-heading::before,
+.hw-group-heading::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(209, 213, 219, 0.35);
+}
+
+.hw-group-heading span {
+  font-size: clamp(6.5px, 0.54vw, 8px);
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: #d4d7de;
+}
+
+.hw-left-vol-dnc {
+  display: grid;
+  grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.hw-vol-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.hw-minmax-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  font-size: clamp(6px, 0.48vw, 7.5px);
+  font-weight: 700;
+  color: #9ca3af;
+  padding: 0 4px;
+}
+
+.hw-dnc-fade-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hw-mt-sm {
+  margin-top: 3px;
+}
+
+.hw-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+}
+
+.hw-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  width: 100%;
+}
+
+.hw-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  align-items: end;
+}
+
+.hw-left-bottom-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  align-items: end;
+}
+
+/* Hardware Tactile Buttons */
+.hw-btn {
+  position: relative;
+  width: 100%;
+  height: clamp(16px, 2.5vh, 24px);
+  border-radius: 2.5px;
+  border: 1px solid #14161b;
+  background: linear-gradient(180deg, #4b505a 0%, #383c44 55%, #2a2d34 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  padding: 0;
+  transition: filter 0.08s ease, transform 0.06s ease;
+}
+
+.hw-btn-sm {
+  height: clamp(14px, 2.2vh, 20px);
+}
+
+.hw-btn-xs {
+  height: clamp(11px, 1.7vh, 16px);
+}
+
+.hw-btn:hover:not(:disabled) {
+  filter: brightness(1.18);
+  border-color: #4b5563;
+}
+
+.hw-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.75);
+}
+
+.hw-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
+}
+
+.hw-power-btn {
+  width: clamp(20px, 2.4vw, 28px);
+  height: clamp(20px, 2.4vw, 28px);
+  border-radius: 50%;
+  border: 2px solid #0c0d10;
+  background: radial-gradient(circle at 38% 32%, #3b3e47 0%, #1b1d22 70%, #101115 100%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.14), 0 2px 4px rgba(0, 0, 0, 0.7);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.hw-menu-round-btn {
+  width: clamp(20px, 2.2vw, 26px);
+  height: clamp(20px, 2.2vw, 26px);
+  border-radius: 50%;
+  border: 1.5px solid #0b0c0f;
+  background: radial-gradient(circle at 38% 32%, #3a3d45 0%, #1b1d21 72%, #111216 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.14), 0 2px 4px rgba(0, 0, 0, 0.7);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+/* Hardware LEDs */
+.hw-led {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36%;
+  height: 22%;
+  min-height: 2.5px;
+  transform: translate(-50%, -50%);
+  border-radius: 1.5px;
+  background: #14171d;
+  border: 0.5px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.hw-led.on {
+  background: #60a5fa;
+  border-color: #bfdbfe;
+  box-shadow: 0 0 8px 2px rgba(59, 130, 246, 0.92);
+}
+
+/* Brushed Metallic Rotary Knobs */
+.hw-knob {
+  position: relative;
+  border-radius: 50%;
+  background: #0d0e11;
+  border: 2px solid #090a0d;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.8), inset 0 1px 1px rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+}
+
+.hw-knob.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.hw-knob-lg {
+  width: clamp(34px, 3.8vw, 52px);
+  height: clamp(34px, 3.8vw, 52px);
+}
+
+.hw-knob-sm {
+  width: clamp(22px, 2.3vw, 32px);
+  height: clamp(22px, 2.3vw, 32px);
+}
+
+.hw-knob-face {
+  position: relative;
+  width: 86%;
+  height: 86%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 20deg,
+    #3d414a 0deg,
+    #1c1e23 70deg,
+    #4b505b 145deg,
+    #191b20 220deg,
+    #3f434c 295deg,
+    #3d414a 360deg
+  );
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+}
+
+.hw-knob-needle {
+  position: absolute;
+  top: 8%;
+  left: 50%;
+  width: 10%;
+  height: 34%;
+  min-width: 2px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: linear-gradient(180deg, #f8fafc 0%, #93c5fd 100%);
+  box-shadow: 0 0 6px rgba(147, 197, 253, 0.9);
+}
+
+/* Center LCD Column */
+.hw-col-center {
+  gap: 4px;
+}
+
+.hw-yamaha-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: clamp(14px, 1.45vw, 22px);
+  font-weight: 800;
+  letter-spacing: 2.6px;
+  color: #e5e7eb;
+  line-height: 1;
+  padding: 3px 0 4px;
+}
+
+.hw-yamaha-mark {
+  width: clamp(16px, 1.5vw, 23px);
+  height: clamp(16px, 1.5vw, 23px);
+  color: #e5e7eb;
+}
+
+.hw-lcd-bezel {
+  flex: 1;
+  min-height: 0;
+  padding: 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #0b0c0f 0%, #17191e 100%);
+  border: 1px solid #3c4048;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9);
+  display: flex;
+}
+
+.hw-below-lcd {
+  display: grid;
+  grid-template-columns: minmax(0, 18fr) minmax(0, 64fr) minmax(0, 18fr);
+  gap: 6px;
+  align-items: end;
+}
+
+.hw-kbdset-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* Right Controls Column */
+.hw-col-right {
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.hw-right-top-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.hw-sobat-logo {
+  display: flex;
+  flex-direction: column;
+  line-height: 0.88;
+  color: #e2e8f0;
+  padding-left: 8px;
+}
+
+.hw-sobat-top {
+  font-size: clamp(8.5px, 0.78vw, 12px);
+  font-weight: 800;
+  letter-spacing: 1.8px;
+  color: #d1d5db;
+}
+
+.hw-sobat-org {
+  font-size: clamp(16px, 1.75vw, 26px);
+  font-weight: 900;
+  letter-spacing: 1.8px;
+  color: #f8fafc;
+}
+
+.hw-right-main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 52fr) minmax(0, 48fr);
+  gap: 6px;
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.hw-dial-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.hw-dial {
+  position: relative;
+  width: clamp(64px, 6.8vw, 96px);
+  height: clamp(64px, 6.8vw, 96px);
+  border-radius: 50%;
+  background: conic-gradient(
+    from 15deg,
+    #3d414a 0deg,
+    #181a1f 65deg,
+    #4c515c 135deg,
+    #17191e 215deg,
+    #3e424b 290deg,
+    #3d414a 360deg
+  );
+  border: 3px solid #090a0d;
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.85),
+    inset 0 1px 2px rgba(255, 255, 255, 0.22);
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hw-dial:hover {
+  box-shadow:
+    0 5px 14px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(96, 165, 250, 0.5),
+    inset 0 1px 2px rgba(255, 255, 255, 0.28);
+}
+
+.hw-dial-rotator {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.hw-dial-dimple {
+  position: absolute;
+  top: 15%;
+  left: 50%;
+  width: 24%;
+  height: 24%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #525660 0%, #17191e 65%, #090a0d 100%);
+  border: 1.5px solid rgba(226, 232, 240, 0.55);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+
+.hw-exit-menu-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  align-items: end;
+}
+
+.hw-right-btn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  justify-content: center;
+}
+
+.hw-right-bottom-row {
+  margin-top: 2px;
+}
+
+.hw-model-badge {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 3px 0 0;
+  line-height: 1;
+}
+
+.hw-model-psr {
+  font-size: clamp(9.5px, 0.88vw, 13.5px);
+  font-weight: 800;
+  color: #d1d5db;
+  letter-spacing: 0.8px;
+}
+
+.hw-model-sx {
+  font-size: clamp(17px, 1.85vw, 28px);
+  font-weight: 900;
+  font-style: italic;
+  color: #f8fafc;
+  letter-spacing: 0.4px;
+}
+
+.hw-model-900 {
+  font-size: clamp(17px, 1.85vw, 28px);
+  font-weight: 800;
+  color: transparent;
+  -webkit-text-stroke: 1.3px #d1d5db;
+  letter-spacing: 2px;
+}
+
+/* =========================================================================
+   Lower Style Control Strip (Removed from DOM when TAB hides it)
+   ========================================================================= */
+
+.hw-style-strip {
+  flex: 0 0 auto;
+  width: 100%;
+  height: clamp(76px, 13vh, 118px);
+  display: grid;
+  grid-template-columns: minmax(0, 10fr) minmax(0, 90fr);
+  align-items: stretch;
+  background: linear-gradient(180deg, #363a42 0%, #292c33 55%, #202329 100%);
+  border-top: 1px solid #4c515c;
+  border-bottom: 3px solid #14161b;
+  padding: 6px 12px 10px;
+  gap: 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.hw-joystick-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  padding-right: 8px;
+}
+
+.hw-joystick-slot {
+  width: 66%;
+  height: 56%;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #0b0c0f 0%, #1c1e23 50%, #090a0d 100%);
+  border: 2px solid #30333b;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.95);
+}
+
+.hw-style-strip-inner {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hw-sc-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.hw-sc-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.hw-sc-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-sc-section-title::before,
+.hw-sc-section-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(209, 213, 219, 0.45);
+}
+
+.hw-sc-section-title span {
+  font-size: clamp(7px, 0.64vw, 9.5px);
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #e5e7eb;
+  white-space: nowrap;
+}
+
+.hw-sc-groups {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(6px, 0.9vw, 14px);
+}
+
+.hw-sc-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.hw-sc-lbl {
+  font-size: clamp(6.5px, 0.56vw, 8.5px);
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: #d4d7de;
+  text-align: center;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.hw-sc-sublbl {
+  font-size: clamp(6px, 0.48vw, 7.5px);
+  font-weight: 700;
+  color: #a1a6b3;
+  line-height: 1;
+}
+
+.hw-sc-btn-row {
+  display: flex;
+  align-items: flex-end;
+  gap: clamp(3px, 0.38vw, 6px);
+}
+
+.hw-sc-sync-row {
+  gap: 3px;
+}
+
+.hw-sc-mini-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Tall PSR-SX900 Style Control Keys */
+.hw-tall-btn {
+  position: relative;
+  width: clamp(25px, 2.6vw, 40px);
+  height: clamp(42px, 6.8vh, 64px);
+  border-radius: 3px;
+  border: 1px solid #14161b;
+  background: linear-gradient(180deg, #474b54 0%, #353941 52%, #272a31 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 3px 5px rgba(0, 0, 0, 0.62);
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: filter 0.08s ease, transform 0.06s ease;
+}
+
+.hw-tall-btn-light {
+  background: linear-gradient(180deg, #747985 0%, #5c616c 52%, #474b54 100%);
+  color: #111318;
+}
+
+.hw-tall-btn-start {
+  width: clamp(30px, 3.1vw, 46px);
+  background: linear-gradient(180deg, #aeb5c2 0%, #8e96a6 52%, #727987 100%);
+  border-color: #374151;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 3px 6px rgba(0, 0, 0, 0.65);
+  color: #0f172a;
+}
+
+.hw-tall-btn-narrow {
+  width: clamp(18px, 1.8vw, 26px);
+}
+
+.hw-tall-btn:hover:not(:disabled) {
+  filter: brightness(1.16);
+  border-color: #64748b;
+}
+
+.hw-tall-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.hw-tall-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.hw-led-bar {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  width: 52%;
+  height: 9%;
+  min-height: 3px;
+  transform: translateX(-50%);
+  border-radius: 1.5px;
+  background: #2f3548;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+}
+
+.hw-led-bar.on {
+  background: #60a5fa;
+  box-shadow: 0 0 9px 2px rgba(59, 130, 246, 0.95);
+}
+
+.hw-led-bar.pending {
+  background: #ef4444;
+  box-shadow: 0 0 9px 2px rgba(239, 68, 68, 0.95);
+  animation: skin-led-blink 0.45s steps(2, start) infinite;
+}
+
+.hw-tall-glyph {
+  font-size: clamp(10px, 1vw, 15px);
+  font-weight: 800;
+  color: rgba(209, 213, 219, 0.65);
+  line-height: 1;
+  margin-top: 4px;
+}
+
+.hw-tall-glyph-play {
+  font-size: clamp(9px, 0.85vw, 13px);
+  color: #111318;
+}
+
+.hw-sc-kbd {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 2px;
+  background: rgba(8, 12, 20, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: clamp(6.5px, 0.55vw, 9px);
+  font-weight: 700;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+/* Clean note letters & octave labels at bottom of white keys in music-studio keyboard */
+.piano-keys-music-studio .white-key {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 6px !important;
+  gap: 1px;
+}
+
+.piano-keys-music-studio .key-note-letter {
+  font-size: clamp(9px, 0.72vw, 11.5px);
+  font-weight: 700;
+  line-height: 1.1;
+  pointer-events: none;
+}
+
+.piano-keys-music-studio .key-oct-num {
+  font-size: clamp(7.5px, 0.6vw, 9.5px);
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.piano-keys-music-studio .key-shortcut-hint {
+  font-size: clamp(7.5px, 0.58vw, 9px);
+  opacity: 0.7;
+  pointer-events: none;
+}

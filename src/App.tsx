@@ -5,6 +5,7 @@ import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
 import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
 import { SkinWorkspace } from "./components/SkinWorkspace";
+import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
 import {
   DEFAULT_SKIN_ID,
   buildSkinBundleFromFiles,
@@ -1596,7 +1597,7 @@ export function App() {
       {velocityOpen && <VelocitySettings config={midiConfig} onChange={handleVelocityCurve} onClose={() => setVelocityOpen(false)} />}
 
       <main className="arranger-workspace arranger-workspace-skin">
-        {activeSkin ? (
+        {activeSkin && !activeSkin.isDefault ? (
           <SkinWorkspace
             skin={activeSkin}
             arranger={arranger}
@@ -1687,7 +1688,96 @@ export function App() {
             }}
           />
         ) : (
-          <div className="skin-loading-state">Carregando skin...</div>
+          <NativeArrangerConsole
+            arranger={arranger}
+            midiConfig={midiConfig}
+            masterVolumeDb={masterVolumeDb}
+            peakL={telemetry?.peak_l ?? 0}
+            peakR={telemetry?.peak_r ?? 0}
+            sustainOn={sustainOn}
+            activeNotes={telemetry?.active_notes ?? []}
+            canStepStyle={canStepStyle}
+            velocitySettingsReady={midiConfigReady}
+            styleControlHidden={styleControlHidden}
+            originalBpm={originalBpm}
+            onToggleStyleControl={() => setStyleControlHidden((prev) => !prev)}
+            onResetTempo={() => {
+              void handleBpmChange(originalBpm);
+            }}
+            onStopPlayback={() => {
+              void handleStopPlayback();
+            }}
+            onExitApp={() => {
+              void handleExitApp();
+            }}
+            onVelocityCurveChange={handleVelocityCurve}
+            onTogglePlay={() => {
+              void handleTogglePlay();
+            }}
+            onSectionClick={(sec) => {
+              void handleSectionClick(sec);
+            }}
+            onTransportFlag={(field, val) => {
+              void handleTransportFlag(field, val);
+            }}
+            onBpmChange={(bpmVal) => {
+              void handleBpmChange(bpmVal);
+            }}
+            onTempoLockToggle={() => {
+              void handleTempoLockToggle();
+            }}
+            onMasterVolumeChange={handleMasterVolumeChange}
+            onTrackVolumeChange={(slot, vol) => {
+              void handleTrackVolume(slot, vol);
+            }}
+            onVoiceChange={(
+              slot,
+              instIdx,
+              splitKey,
+              splitEnabled,
+              chordScanLower,
+              chordScanUpper,
+              upperOctave,
+              transpose,
+              chordMode,
+            ) => {
+              void handleVoiceChange(
+                slot,
+                instIdx,
+                splitKey ?? null,
+                splitEnabled ?? null,
+                chordScanLower ?? null,
+                chordScanUpper ?? null,
+                upperOctave ?? null,
+                transpose ?? null,
+                chordMode,
+              );
+            }}
+            onApplyOts={(otsIdx) => {
+              void handleApplyOts(otsIdx);
+            }}
+            onToggleSustain={handleToggleSustain}
+            onPanic={handlePanic}
+            onPrevStyle={() => handleStepStyle(-1)}
+            onNextStyle={() => handleStepStyle(1)}
+            onPickInstrumentDialog={() => {
+              void handlePickInstrumentDialog();
+            }}
+            onPickSoundfontDialog={() => {
+              void handlePickSoundfontDialog();
+            }}
+            onOpenVelocitySettings={() => setVelocityOpen(true)}
+            onNoteOn={(note, vel) => {
+              if (engineClient.hasLiveBackend()) {
+                engineClient.noteOn(note, vel).catch(() => {});
+              }
+            }}
+            onNoteOff={(note) => {
+              if (engineClient.hasLiveBackend()) {
+                engineClient.noteOff(note).catch(() => {});
+              }
+            }}
+          />
         )}
       </main>
 

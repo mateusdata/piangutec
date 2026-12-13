@@ -154,6 +154,74 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     [onNoteOff],
   );
 
+  // Mouse glissando (click-and-drag across keys) — mouse only, never affects MIDI/keyboard
+  const isMouseDraggingRef = useRef(false);
+  const activeDragMidiRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const endMouseDrag = () => {
+      if (!isMouseDraggingRef.current) return;
+      isMouseDraggingRef.current = false;
+      const prevMidi = activeDragMidiRef.current;
+      activeDragMidiRef.current = null;
+      if (prevMidi !== null) {
+        triggerUp(prevMidi);
+      }
+    };
+    window.addEventListener("mouseup", endMouseDrag);
+    window.addEventListener("blur", endMouseDrag);
+    return () => {
+      window.removeEventListener("mouseup", endMouseDrag);
+      window.removeEventListener("blur", endMouseDrag);
+    };
+  }, [triggerUp]);
+
+  const handleKeyMouseDown = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>, midi: number, vel: number) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      isMouseDraggingRef.current = true;
+      if (activeDragMidiRef.current !== null && activeDragMidiRef.current !== midi) {
+        triggerUp(activeDragMidiRef.current);
+      }
+      activeDragMidiRef.current = midi;
+      triggerDown(midi, vel);
+    },
+    [triggerDown, triggerUp],
+  );
+
+  const handleKeyMouseEnter = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>, midi: number, vel: number) => {
+      if (!isMouseDraggingRef.current || (e.buttons & 1) === 0) return;
+      if (activeDragMidiRef.current === midi) return;
+      if (activeDragMidiRef.current !== null) {
+        triggerUp(activeDragMidiRef.current);
+      }
+      activeDragMidiRef.current = midi;
+      triggerDown(midi, vel);
+    },
+    [triggerDown, triggerUp],
+  );
+
+  const handleKeyMouseUp = useCallback(
+    (midi: number) => {
+      isMouseDraggingRef.current = false;
+      if (activeDragMidiRef.current === midi) {
+        activeDragMidiRef.current = null;
+      }
+      triggerUp(midi);
+    },
+    [triggerUp],
+  );
+
+  const handleKeyMouseLeave = useCallback(
+    (midi: number) => {
+      if (isMouseDraggingRef.current) return;
+      if (pressedLocal.has(midi)) triggerUp(midi);
+    },
+    [pressedLocal, triggerUp],
+  );
+
   const heldComputerKeys = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -217,22 +285,14 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
               className={`white-key ${isActive ? "active" : ""} ${
                 isLeftSplit ? "split-chord-zone" : ""
               } ${isSplitEdge ? "split-point-edge" : ""}`}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                triggerDown(midi, computeVelocity(e));
-              }}
-              onMouseUp={() => triggerUp(midi)}
-              onMouseLeave={() => {
-                if (pressedLocal.has(midi)) triggerUp(midi);
-              }}
+              onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
+              onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
+              onMouseUp={() => handleKeyMouseUp(midi)}
+              onMouseLeave={() => handleKeyMouseLeave(midi)}
             >
-              {!skinMode && shortcutHint && (
-                <span className="key-shortcut-hint">{shortcutHint}</span>
-              )}
-              {!skinMode && isC && (
-                <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>
-              )}
-              {!skinMode && <span className={`key-note-letter ${octClass}`}>{letter}</span>}
+              {shortcutHint && <span className="key-shortcut-hint">{shortcutHint}</span>}
+              {isC && <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>}
+              <span className={`key-note-letter ${octClass}`}>{letter}</span>
             </div>
           );
         })}
@@ -261,14 +321,10 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
                 left: `${leftPct}%`,
                 width: `calc((100% / ${whiteKeys.length}) * 0.64)`,
               }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-                triggerDown(midi, computeVelocity(e));
-              }}
-              onMouseUp={() => triggerUp(midi)}
-              onMouseLeave={() => {
-                if (pressedLocal.has(midi)) triggerUp(midi);
-              }}
+              onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
+              onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
+              onMouseUp={() => handleKeyMouseUp(midi)}
+              onMouseLeave={() => handleKeyMouseLeave(midi)}
             />
           );
         })}
