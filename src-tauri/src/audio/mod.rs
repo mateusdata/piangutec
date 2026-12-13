@@ -161,8 +161,20 @@ pub struct AudioEngineManager {
     _keep_alive: Arc<AtomicBool>,
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct AudioDriverStatus {
+    pub supported: bool,
+    pub active_driver: String,
+    pub active_device: Option<String>,
+    pub asio_devices: Vec<String>,
+}
+
 struct BufferRequest {
     frames: u32,
+    #[cfg(target_os = "windows")]
+    driver: Option<String>,
+    #[cfg(target_os = "windows")]
+    device_name: Option<String>,
     reply: Sender<Result<(), String>>,
 }
 
@@ -917,6 +929,7 @@ impl AudioEngineManager {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     fn audio_supervisor_loop(
         shared: Arc<SharedAudioState>,
         cmd_rx: Receiver<AudioCommand>,
@@ -975,6 +988,198 @@ impl AudioEngineManager {
         }
         let rt = Self::make_runtime(&shared, cmd_rx, 48000.0);
         Self::spawn_headless_fallback(shared, Some(rt), requested_buffer_size, keep_alive);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn windows_driver_pref_path() -> PathBuf {
+        let root = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."));
+        root.join("piano-tect-tauri/audio-driver.json")
+    }
+
+    #[cfg(target_os = "windows")]
+    fn load_windows_driver_pref() -> (String, Option<String>) {
+        #[derive(serde::Deserialize)]
+        struct Pref {
+            driver: String,
+            device_name: Option<String>,
+        }
+        let path = Self::windows_driver_pref_path();
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(pref) = serde_json::from_slice::<Pref>(&bytes) {
+                let d = if pref.driver == "asio" { "asio" } else { "default" };
+                return (d.to_string(), pref.device_name);
+            }
+        }
+        ("default".to_string(), None)
+    }
+
+    #[cfg(target_os = "windows")]
+    fn save_windows_driver_pref(driver: &str, device_name: Option<&str>) {
+        #[derive(serde::Serialize)]
+        struct Pref<'a> {
+            driver: &'a str,
+            device_name: Option<&'a str>,
+        }
+        let path = Self::windows_driver_pref_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_vec_pretty(&Pref { driver, device_name }) {
+            let _ = std::fs::write(&path, json);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn list_windows_asio_devices() -> Vec<String> {
+        let Ok(host) = cpal::host_from_id(cpal::HostId::Asio) else {
+            return Vec::new();
+        };
+        let Ok(devices) = host.output_devices() else {
+            return Vec::new();
+        };
+        devices
+            .filter_map(|d| d.name().ok())
+            .collect()
+    }
+
+    #[cfg(target_os = "windows")]
+    fn open_windows_device(
+        driver: &str,
+        device_name: Option<&str>,
+    ) -> Result<(Device, cpal::SupportedStreamConfig, String), String> {
+        let is_asio = driver.eq_ignore_ascii_case("asio");
+        let host = if is_asio {
+            cpal::host_from_id(cpal::HostId::Asio)
+                .map_err(|e| format!("Driver ASIO indisponível no Windows: {e}"))?
+        } else {
+            cpal::default_host()
+        };
+
+        let device = if is_asio {
+            if let Some(wanted) = device_name.filter(|s| !s.trim().is_empty()) {
+                host.output_devices()
+                    .map_err(|e| format!("Falha ao listar dispositivos ASIO: {e}"))?
+                    .find(|d| d.name().map(|n| n == wanted).unwrap_or(false))
+                    .or_else(|| host.default_output_device())
+                    .ok_or_else(|| format!("Dispositivo ASIO '{wanted}' não encontrado"))?
+            } else {
+                host.default_output_device()
+                    .ok_or_else(|| "Nenhum driver/dispositivo ASIO instalado no Windows (instale ASIO4ALL, FlexASIO ou driver da interface)".to_string())?
+            }
+        } else {
+            host.default_output_device()
+                .ok_or_else(|| "Nenhum dispositivo de saída WASAPI encontrado".to_string())?
+        };
+
+        let cfg = device
+            .default_output_config()
+            .map_err(|e| format!("Falha ao obter configuração de áudio ({driver}): {e}"))?;
+        let resolved_name = device.name().unwrap_or_else(|_| {
+            if is_asio { "ASIO Device".to_string() } else { "Windows WASAPI".to_string() }
+        });
+        Ok((device, cfg, resolved_name))
+    }
+
+    #[cfg(target_os = "windows")]
+    fn audio_supervisor_loop(
+        shared: Arc<SharedAudioState>,
+        cmd_rx: Receiver<AudioCommand>,
+        reconfigure_rx: Receiver<BufferRequest>,
+        requested_buffer_size: Arc<AtomicU32>,
+        keep_alive: Arc<AtomicBool>,
+    ) {
+        let (mut active_driver, mut active_device_name) = Self::load_windows_driver_pref();
+        let initial_open = Self::open_windows_device(&active_driver, active_device_name.as_deref())
+            .or_else(|_| {
+                active_driver = "default".to_string();
+                active_device_name = None;
+                Self::open_windows_device("default", None)
+            });
+
+        let runtime_slot = Arc::new(Mutex::new(Some(Self::make_runtime(&shared, cmd_rx, 48000.0))));
+
+        let open_stream = |driver: &str, dev_name: Option<&str>, frames: u32| -> Result<(Stream, String), String> {
+            let (device, cfg, resolved_name) = Self::open_windows_device(driver, dev_name)?;
+            let is_asio = driver.eq_ignore_ascii_case("asio");
+            let stream = Self::build_cpal_stream_with_asio(
+                &device,
+                &cfg,
+                Arc::clone(&shared),
+                frames,
+                Arc::clone(&runtime_slot),
+                is_asio,
+            )?;
+            {
+                let mut t = shared.telemetry.write();
+                t.audio_active = true;
+                t.audio_error = None;
+                let tag = if is_asio { "ASIO" } else { "WASAPI" };
+                t.audio_backend = format!("{tag} • {resolved_name} ({} Hz)", cfg.sample_rate().0);
+            }
+            Ok((stream, resolved_name))
+        };
+
+        let mut active_stream: Option<Stream> = None;
+        if initial_open.is_ok() {
+            let active_target = requested_buffer_size.load(Ordering::Relaxed);
+            match open_stream(&active_driver, active_device_name.as_deref(), active_target) {
+                Ok((stream, resolved_name)) => {
+                    active_stream = Some(stream);
+                    active_device_name = Some(resolved_name);
+                }
+                Err(error) => {
+                    shared.telemetry.write().audio_error = Some(error);
+                }
+            }
+        } else {
+            let rt = runtime_slot.lock().take();
+            Self::spawn_headless_fallback(shared, rt, requested_buffer_size, keep_alive);
+            return;
+        }
+
+        while keep_alive.load(Ordering::Relaxed) {
+            match reconfigure_rx.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(request) => {
+                    drop(active_stream.take());
+                    let next_driver = request.driver.unwrap_or_else(|| active_driver.clone());
+                    let next_device = if request.device_name.is_some() {
+                        request.device_name.clone()
+                    } else if next_driver == active_driver {
+                        active_device_name.clone()
+                    } else {
+                        None
+                    };
+                    requested_buffer_size.store(request.frames, Ordering::Relaxed);
+                    shared.telemetry.write().requested_buffer_size = request.frames as usize;
+
+                    let result = match open_stream(&next_driver, next_device.as_deref(), request.frames) {
+                        Ok((stream, resolved_name)) => {
+                            active_stream = Some(stream);
+                            active_driver = next_driver;
+                            active_device_name = Some(resolved_name.clone());
+                            Self::save_windows_driver_pref(&active_driver, Some(&resolved_name));
+                            Ok(())
+                        }
+                        Err(error) => {
+                            let mut t = shared.telemetry.write();
+                            t.audio_active = false;
+                            t.buffer_size = 0;
+                            t.latency_ms = 0.0;
+                            t.output_latency_ms = None;
+                            t.audio_error = Some(error.clone());
+                            Err(error)
+                        }
+                    };
+                    let _ = request.reply.send(result);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        drop(active_stream);
     }
 
     fn spawn_headless_fallback(
@@ -1054,12 +1259,31 @@ impl AudioEngineManager {
         });
     }
 
+    #[cfg(not(target_os = "windows"))]
     fn build_cpal_stream(
         device: &Device,
         default_cfg: &cpal::SupportedStreamConfig,
         shared: Arc<SharedAudioState>,
         target_buffer_frames: u32,
         runtime_slot: Arc<Mutex<Option<AudioDspRuntime>>>,
+    ) -> Result<Stream, String> {
+        Self::build_cpal_stream_with_asio(
+            device,
+            default_cfg,
+            shared,
+            target_buffer_frames,
+            runtime_slot,
+            false,
+        )
+    }
+
+    fn build_cpal_stream_with_asio(
+        device: &Device,
+        default_cfg: &cpal::SupportedStreamConfig,
+        shared: Arc<SharedAudioState>,
+        target_buffer_frames: u32,
+        runtime_slot: Arc<Mutex<Option<AudioDspRuntime>>>,
+        allow_asio_default_fallback: bool,
     ) -> Result<Stream, String> {
         let sr = default_cfg.sample_rate().0;
         {
@@ -1076,8 +1300,11 @@ impl AudioEngineManager {
             cpal::SupportedBufferSize::Range { min, max } => Some((*min, *max)),
             cpal::SupportedBufferSize::Unknown => None,
         };
-        let modes: Vec<_> = fixed_buffer_candidates(target_buffer_frames, range)
+        let mut modes: Vec<_> = fixed_buffer_candidates(target_buffer_frames, range)
             .into_iter().map(cpal::BufferSize::Fixed).collect();
+        if allow_asio_default_fallback {
+            modes.push(cpal::BufferSize::Default);
+        }
         if modes.is_empty() {
             return Err(format!("Buffer estrito {target_buffer_frames} frames fora da faixa do dispositivo {range:?}. Sem arredondamento ou alternativa."));
         }
@@ -1868,11 +2095,75 @@ impl AudioEngineManager {
             return Err(format!("Tamanho de buffer inválido: {buffer_size} (use 64, 128, 256, 512 ou 1024)"));
         }
         let (reply, response) = mpsc::channel();
-        self.reconfigure_tx.lock().send(BufferRequest { frames: buffer_size, reply })
+        self.reconfigure_tx.lock().send(BufferRequest {
+            frames: buffer_size,
+            #[cfg(target_os = "windows")]
+            driver: None,
+            #[cfg(target_os = "windows")]
+            device_name: None,
+            reply,
+        })
             .map_err(|_| "Audio supervisor is unavailable".to_string())?;
         response.recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| "Audio reconfiguration acknowledgement timed out".to_string())??;
         Ok(self.shared.telemetry.read().clone())
+    }
+
+    pub fn get_audio_driver_status(&self) -> AudioDriverStatus {
+        #[cfg(target_os = "windows")]
+        {
+            let (active_driver, active_device) = Self::load_windows_driver_pref();
+            let asio_devices = Self::list_windows_asio_devices();
+            AudioDriverStatus {
+                supported: true,
+                active_driver,
+                active_device,
+                asio_devices,
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            AudioDriverStatus {
+                supported: false,
+                active_driver: "default".to_string(),
+                active_device: None,
+                asio_devices: Vec::new(),
+            }
+        }
+    }
+
+    pub fn set_audio_driver(
+        &self,
+        driver: String,
+        device_name: Option<String>,
+    ) -> Result<AudioDriverStatus, String> {
+        #[cfg(target_os = "windows")]
+        {
+            let normalized = driver.trim().to_ascii_lowercase();
+            if normalized != "default" && normalized != "asio" {
+                return Err(format!("Driver de áudio inválido: {driver} (use 'default' ou 'asio')"));
+            }
+            let frames = self.requested_buffer_size.load(Ordering::Relaxed);
+            let (reply, response) = mpsc::channel();
+            self.reconfigure_tx
+                .lock()
+                .send(BufferRequest {
+                    frames,
+                    driver: Some(normalized),
+                    device_name,
+                    reply,
+                })
+                .map_err(|_| "Audio supervisor is unavailable".to_string())?;
+            response
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .map_err(|_| "Audio driver switch timed out".to_string())??;
+            Ok(self.get_audio_driver_status())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (driver, device_name);
+            Err("Seleção de driver ASIO disponível apenas no Windows.".to_string())
+        }
     }
 
     pub fn set_arranger_transport(

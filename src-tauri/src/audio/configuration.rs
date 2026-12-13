@@ -64,6 +64,7 @@ pub(super) fn valid_buffer_size(size: u32) -> bool {
 
 pub(super) fn default_configuration_path() -> PathBuf {
     let root = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
     root.join("piano-tect-tauri/current-setup.json")

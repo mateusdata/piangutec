@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AudioDriverStatus,
   CleanupReport,
   DuplicateScan,
   EngineParams,
@@ -416,5 +417,35 @@ export const engineClient = {
     if (typeof window !== "undefined") {
       window.close();
     }
+  },
+
+  async getAudioDriverStatus(): Promise<AudioDriverStatus> {
+    if (this.isTauri()) {
+      return invoke<AudioDriverStatus>("get_audio_driver_status");
+    }
+    return {
+      supported: false,
+      active_driver: "default",
+      active_device: null,
+      asio_devices: [],
+    };
+  },
+
+  async setAudioDriver(
+    driver: string,
+    deviceName?: string | null,
+  ): Promise<AudioDriverStatus> {
+    if (this.isTauri()) {
+      return invoke<AudioDriverStatus>("set_audio_driver", {
+        driver,
+        deviceName: deviceName ?? null,
+      });
+    }
+    return {
+      supported: false,
+      active_driver: "default",
+      active_device: null,
+      asio_devices: [],
+    };
   },
 };

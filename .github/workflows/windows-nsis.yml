@@ -23,6 +23,8 @@ jobs:
         shell: bash
         run: bash scripts/build-wasm.sh
       - name: Build the Windows NSIS installer
+        env:
+          LIBCLANG_PATH: C:\Program Files\LLVM\bin
         run: npm exec --no -- tauri build --target x86_64-pc-windows-msvc --ci -- --locked
       - name: Upload the installer as a workflow artifact
         uses: actions/upload-artifact@v7

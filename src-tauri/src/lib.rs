@@ -89,6 +89,8 @@ pub fn run() {
             commands::show_main_window,
             commands::toggle_fullscreen,
             commands::exit_application,
+            commands::get_audio_driver_status,
+            commands::set_audio_driver,
             commands::list_kontakt_packages,
             commands::load_kontakt_package,
             commands::pick_kontakt_dialog,

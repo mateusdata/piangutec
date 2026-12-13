@@ -741,6 +741,22 @@ pub fn exit_application(
 }
 
 #[tauri::command]
+pub fn get_audio_driver_status(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> crate::audio::AudioDriverStatus {
+    engine.get_audio_driver_status()
+}
+
+#[tauri::command]
+pub fn set_audio_driver(
+    engine: State<'_, Arc<AudioEngineManager>>,
+    driver: String,
+    device_name: Option<String>,
+) -> Result<crate::audio::AudioDriverStatus, String> {
+    engine.set_audio_driver(driver, device_name)
+}
+
+#[tauri::command]
 pub async fn list_kontakt_packages() -> Vec<MusicPackageEntry> {
     tauri::async_runtime::spawn_blocking(crate::kontakt::list_kontakt_packages)
         .await

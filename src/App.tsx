@@ -6,6 +6,7 @@ import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
 import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
 import type {
+  AudioDriverStatus,
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
@@ -257,6 +258,8 @@ export function App() {
   const [bufferBusy, setBufferBusy] = useState(false);
   const bufferPending = useRef(false);
   const bufferRevision = useRef(0);
+  const [audioDriverStatus, setAudioDriverStatus] = useState<AudioDriverStatus | null>(null);
+  const [audioDriverBusy, setAudioDriverBusy] = useState(false);
   const arrangerRevision = useRef(0);
   const paramsEdited = useRef(false);
   const midiEdited = useRef(false);
@@ -300,6 +303,11 @@ export function App() {
         ...current, ...pkgs.filter((pkg) => !current.some((p) => p.file_path === pkg.file_path)),
       ]);
     }).catch((err) => startupError("biblioteca", err));
+    if (engineClient.isTauri()) {
+      engineClient.getAudioDriverStatus().then((status) => {
+        if (alive) setAudioDriverStatus(status);
+      }).catch(() => {});
+    }
     if (engineClient.isWebRuntime()) {
       engineClient.restoreWebImportedFolders().then(({ folders, activeMode, summary, error }) => {
         if (!alive) return;
@@ -821,6 +829,28 @@ export function App() {
       });
     },
     [updateParams],
+  );
+
+  const handleAudioDriverChange = useCallback(
+    async (driver: string, deviceName?: string | null) => {
+      if (!engineClient.isTauri() || audioDriverBusy) return;
+      setAudioDriverBusy(true);
+      try {
+        const next = await engineClient.setAudioDriver(driver, deviceName ?? null);
+        setAudioDriverStatus(next);
+        setStatusMsg(
+          next.active_driver === "asio"
+            ? `Driver ASIO ativado${next.active_device ? `: ${next.active_device}` : ""}.`
+            : "Driver padrão do Windows (WASAPI) ativado.",
+        );
+      } catch (err) {
+        setStatusMsg(`Falha ao alternar driver de áudio: ${String(err)}`);
+        setLogsOpen(true);
+      } finally {
+        setAudioDriverBusy(false);
+      }
+    },
+    [audioDriverBusy, setStatusMsg],
   );
 
   const handleBufferSizeChange = useCallback(async (nextSize: number) => {
@@ -1419,6 +1449,11 @@ export function App() {
         bufferBusy={bufferBusy}
         onMasterVolumeChange={handleMasterVolumeChange}
         onBufferSizeChange={handleBufferSizeChange}
+        audioDriverStatus={audioDriverStatus}
+        audioDriverBusy={audioDriverBusy}
+        onAudioDriverChange={(driver, dev) => {
+          void handleAudioDriverChange(driver, dev);
+        }}
       />
 
       {logsOpen && <LogsDialog entries={logs} telemetry={telemetry} onClear={() => setLogs([])} onClose={() => setLogsOpen(false)} />}

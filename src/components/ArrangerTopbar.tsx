@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { SearchableSelect } from "./SearchableSelect";
 import type {
+  AudioDriverStatus,
   EngineTelemetry,
   MidiPortInfo,
   MusicPackageEntry,
@@ -59,6 +60,9 @@ export interface ArrangerTopbarProps {
   bufferBusy: boolean;
   onMasterVolumeChange: (nextDb: number) => void;
   onBufferSizeChange: (nextSize: number) => void;
+  audioDriverStatus?: AudioDriverStatus | null;
+  audioDriverBusy?: boolean;
+  onAudioDriverChange?: (driver: string, deviceName?: string | null) => void;
 }
 
 const FORMAT_FILTER_OPTIONS: { id: LibraryFormatFilter; label: string }[] = [
@@ -129,6 +133,9 @@ export function ArrangerTopbar({
   bufferBusy,
   onMasterVolumeChange,
   onBufferSizeChange,
+  audioDriverStatus,
+  audioDriverBusy = false,
+  onAudioDriverChange,
 }: ArrangerTopbarProps) {
   const webBuffer = telemetry?.web_audio_buffer;
   const observedWebBuffer = telemetry?.buffer_size || 128;
@@ -351,6 +358,49 @@ export function ArrangerTopbar({
                 ))}
               </select>
             </div>
+            {audioDriverStatus?.supported && onAudioDriverChange && (
+              <>
+                <div className="tools-menu-divider" />
+                <div className="tools-menu-section">
+                  <label className="tools-menu-label" htmlFor="windows-audio-driver-select">
+                    Driver de Áudio (Windows)
+                  </label>
+                  <select
+                    id="windows-audio-driver-select"
+                    aria-label="Driver de Áudio Windows"
+                    className="studio-select studio-select-sm tools-menu-select"
+                    disabled={audioDriverBusy}
+                    value={audioDriverStatus.active_driver}
+                    onChange={(e) =>
+                      onAudioDriverChange(
+                        e.target.value,
+                        e.target.value === "asio" ? audioDriverStatus.active_device : null,
+                      )
+                    }
+                  >
+                    <option value="default">Windows Padrão (WASAPI)</option>
+                    <option value="asio">ASIO (Baixa Latência)</option>
+                  </select>
+                  {audioDriverStatus.active_driver === "asio" &&
+                    audioDriverStatus.asio_devices.length > 0 && (
+                      <select
+                        aria-label="Dispositivo ASIO"
+                        className="studio-select studio-select-sm tools-menu-select"
+                        disabled={audioDriverBusy}
+                        value={audioDriverStatus.active_device ?? ""}
+                        onChange={(e) => onAudioDriverChange("asio", e.target.value || null)}
+                      >
+                        <option value="">-- ASIO Padrão --</option>
+                        {audioDriverStatus.asio_devices.map((dev) => (
+                          <option key={dev} value={dev}>
+                            {dev}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                </div>
+              </>
+            )}
             <div className="tools-menu-divider" />
             <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>

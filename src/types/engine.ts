@@ -242,6 +242,13 @@ export interface PresetData {
   is_factory: boolean;
 }
 
+export interface AudioDriverStatus {
+  supported: boolean;
+  active_driver: "default" | "asio" | string;
+  active_device: string | null;
+  asio_devices: string[];
+}
+
 export interface MidiPortInfo {
   index: number;
   name: string;
