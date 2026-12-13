@@ -718,6 +718,7 @@ pub async fn restore_style_duplicates(manifest_path: String) -> Result<CleanupRe
 #[tauri::command]
 pub fn show_main_window(window: tauri::WebviewWindow) {
     let _ = window.show();
+    let _ = window.maximize();
     let _ = window.set_focus();
 }
 

@@ -29,6 +29,7 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_millis(1500));
                     if !fallback_win.is_visible().unwrap_or(true) {
                         let _ = fallback_win.show();
+                        let _ = fallback_win.maximize();
                         let _ = fallback_win.set_focus();
                     }
                 });
