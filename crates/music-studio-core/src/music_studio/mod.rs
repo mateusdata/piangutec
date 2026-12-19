@@ -189,6 +189,26 @@ pub struct MusicChordRule {
 }
 
 #[derive(Debug, Clone)]
+pub struct MusicTrackSettings {
+    chord: MusicChordRule,
+    release: Option<u8>,
+    bends: Arc<[PitchBend]>,
+    bass_boost: Option<MusicBassBoost>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct MusicBassBoost {
+    volume: u32,
+    frequency: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PitchBend {
+    tick: u32,
+    ratio: f64,
+}
+
+#[derive(Debug, Clone)]
 pub struct RhythmTrack {
     pub track_type: String,
     pub track_slot: usize,
@@ -200,7 +220,7 @@ pub struct RhythmTrack {
     pub octave_shift: i32,
     pub is_drum: bool,
     pub casm_rule: Option<crate::yamaha_sty::CasmRule>,
-    pub music_chord: Option<MusicChordRule>,
+    pub music_chord: Option<MusicTrackSettings>,
     pub events: Vec<RhythmNoteEvent>,
 }
 
@@ -637,7 +657,9 @@ fn parse_zone_at(
     let nfr = u32::from_le_bytes([hdr[45], hdr[46], hdr[47], hdr[48]]) as usize;
     let vol_raw = i32::from_le_bytes([hdr[53], hdr[54], hdr[55], hdr[56]]);
     let pan = i32::from_le_bytes([hdr[57], hdr[58], hdr[59], hdr[60]]).clamp(-100, 100);
-    let fine_tune = i32::from_le_bytes([hdr[61], hdr[62], hdr[63], hdr[64]]).clamp(-12000, 12000);
+    // Thousandths of a semitone. Some samples are recorded more than an octave away.
+    let fine_tune = read_i32_le(hdr, 61)?.clamp(-96000, 96000);
+    let start_frame = read_u32_le(hdr, 65)? as usize;
     let loop_mode = hdr[69];
     let loop_start = u32::from_le_bytes([hdr[73], hdr[74], hdr[75], hdr[76]]) as usize;
     let loop_end = u32::from_le_bytes([hdr[77], hdr[78], hdr[79], hdr[80]]) as usize;
@@ -646,7 +668,7 @@ fn parse_zone_at(
     let pcm_bytes = nfr.saturating_mul(ch as usize).saturating_mul(bytes_per_sample);
     let pcm_start = cur + 97;
 
-    let (pcm_l, pcm_r, next_cur) = if pool_sid == 0 {
+    let (mut pcm_l, mut pcm_r, next_cur) = if pool_sid == 0 {
         if pcm_bytes > 0 && pcm_start + pcm_bytes <= data.len() {
             let (l, r) = decode_pcm_bytes(&data[pcm_start..pcm_start + pcm_bytes], bits, ch, nfr);
             (l, r, pcm_start + pcm_bytes)
@@ -667,6 +689,17 @@ fn parse_zone_at(
         }
     };
 
+    // Offset is measured in source frames, before resampling. Keep next_cur
+    // based on the full payload, including for interleaved stereo samples.
+    let skip = if start_frame < pcm_l.len() { start_frame } else { 0 };
+    if skip > 0 {
+        pcm_l.drain(..skip);
+        if !pcm_r.is_empty() {
+            pcm_r.drain(..skip);
+        }
+    }
+    let loop_start = loop_start.saturating_sub(skip);
+    let loop_end = loop_end.saturating_sub(skip);
     let pcm_l_arc = Arc::new(pcm_l);
     let pcm_r_arc = if ch == 1 || pcm_r.is_empty() {
         Arc::clone(&pcm_l_arc)
@@ -674,7 +707,7 @@ fn parse_zone_at(
         Arc::new(pcm_r)
     };
 
-    let gain_norm = if (1..=250).contains(&vol_raw) {
+    let gain_norm = if (1..=500).contains(&vol_raw) {
         vol_raw as f32 / 100.0
     } else {
         1.0
@@ -798,9 +831,9 @@ fn parse_instrument_block(
     block_end: usize,
     pool: &HashMap<u32, (usize, usize)>,
     use_factory_fallback: bool,
-) -> LoadedInstrument {
+) -> (LoadedInstrument, Option<u8>) {
     let inst_vol_raw = read_i32_le(data, hdr_end + 116).unwrap_or(100);
-    let inst_volume = if (1..=250).contains(&inst_vol_raw) {
+    let inst_volume = if (1..=500).contains(&inst_vol_raw) {
         inst_vol_raw as f32 / 100.0
     } else {
         1.0
@@ -825,6 +858,7 @@ fn parse_instrument_block(
                 .position(|w| w == b"\x07\x00\x00\x00Primary")
         });
 
+    let mut release = None;
     if let Some(rel) = prim_rel {
         let after_prim = hdr_end + rel + 11;
         for delta in [7_usize, 4, 6, 5, 8] {
@@ -833,6 +867,10 @@ fn parse_instrument_block(
                 let nz = data.get(z0 - 1).copied().unwrap_or(1).max(1) as usize;
                 zones = parse_zones_sequence(data, z0, nz, block_end, &fallback_keys, pool);
                 if !zones.is_empty() {
+                    // Primary has ADSR, two flags and the zone count in this layout.
+                    if delta == 7 {
+                        release = data.get(after_prim + 3).copied().filter(|&v| v <= 100);
+                    }
                     break;
                 }
             }
@@ -859,6 +897,11 @@ fn parse_instrument_block(
                     .unwrap_or(1) as usize
             };
             zones = parse_zones_sequence(data, z0, nzones, block_end, &fallback_keys, pool);
+            // Older single-layer instruments put release before the flags
+            // and zone count, without a named Primary block.
+            if z0 == hdr_end + 133 && !zones.is_empty() {
+                release = data.get(hdr_end + 128).copied().filter(|&v| v <= 100);
+            }
         }
     }
 
@@ -893,7 +936,7 @@ fn parse_instrument_block(
         name
     };
 
-    LoadedInstrument {
+    (LoadedInstrument {
         index,
         name: display_name,
         volume: inst_volume,
@@ -901,7 +944,7 @@ fn parse_instrument_block(
         inst_type,
         is_drumkit,
         zones,
-    }
+    }, release)
 }
 
 #[derive(Debug, Clone)]
@@ -1037,6 +1080,48 @@ fn skip_effect_records(data: &[u8], mut cur: usize, count: usize, limit: usize) 
         cur += rec_len;
     }
     cur
+}
+
+// Legacy files serialize the rhythm-wide FX list immediately before the
+// version sentinel and the instrument table. Later files may also store
+// these settings on the root of the rhythm tree.
+fn read_music_bass_boost(
+    data: &[u8],
+    instrument_table: usize,
+    version: &str,
+) -> Option<MusicBassBoost> {
+    let sentinel = instrument_table.checked_sub(8)?;
+    if data.get(sentinel..sentinel + 4)? != b"\xff\xff\x00\x00" {
+        return None;
+    }
+    let version_end = sentinel - usize::from(data.get(sentinel.checked_sub(1)?) == Some(&b'\r'));
+    let version_start = version_end.checked_sub(version.len() + 1)?;
+    if data.get(version_start) != Some(&b'\r')
+        || data.get(version_start + 1..version_end)? != version.as_bytes()
+    {
+        return None;
+    }
+    let end = version_start.checked_sub(4)?;
+    if read_u32_le(data, end)? as usize != sentinel - version_start {
+        return None;
+    }
+
+    // A Bass Booster by itself occupies 20 bytes including the FX count.
+    // Combined FX chains are left dry until their other effects are supported.
+    let count = end.checked_sub(20)?;
+    let tag = count + 4;
+    if read_u32_le(data, count)? != 1
+        || read_u32_le(data, tag)? != 0x14
+        || read_u32_le(data, tag + 4)? != 1
+    {
+        return None;
+    }
+    let volume = read_u32_le(data, tag + 8)?;
+    let frequency = read_u32_le(data, tag + 12)?;
+    ((1..=100).contains(&volume) && frequency <= 100).then_some(MusicBassBoost {
+        volume,
+        frequency,
+    })
 }
 
 fn parse_tail_tree(data: &[u8], is_v12: bool) -> (usize, Vec<TailNode>) {
@@ -1239,39 +1324,80 @@ fn extract_track_events(
         return None;
     }
     let mut events = Vec::new();
+    let mut pending: HashMap<(u32, u8), std::collections::VecDeque<usize>> = HashMap::new();
     for e in 0..evc {
         let eo = arr_start + e * 24;
         let etype = (read_u32_le(data, eo).unwrap_or(0) & 0xffff) as u16;
-        if etype != 2 { continue; }
-        let note = read_i32_le(data, eo + 8).unwrap_or(-1);
-        let vel = read_i32_le(data, eo + 12).unwrap_or(100);
-        let tick = read_i32_le(data, eo + 16).unwrap_or(-1);
-        let dur = read_i32_le(data, eo + 20).unwrap_or(0);
-        if !(0..=127).contains(&note) || !(0..=2_000_000).contains(&tick) || vel <= 0 { continue; }
-        // Live-recorded events can carry a zero duration and a separate NoteOff.
-        // Match the first later NoteOff on the same MIDI channel and key.
-        let duration = if dur > 0 { dur } else {
-            let channel = read_i32_le(data, eo + 4);
-            (e + 1..evc).find_map(|j| {
-                let off = arr_start + j * 24;
-                if read_u32_le(data, off).unwrap_or(0) & 0xffff == 1
-                    && read_i32_le(data, off + 4) == channel
-                    && read_i32_le(data, off + 8) == Some(note) {
-                    read_i32_le(data, off + 16).filter(|&end| end > tick).map(|end| end - tick)
-                } else { None }
-            }).unwrap_or(if is_drum { 30 } else { 0 })
-        };
-        if duration <= 0 { continue; }
+        if !matches!(etype, 1 | 2) {
+            continue;
+        }
+        let note = read_u32_le(data, eo + 8)?;
+        let tick = read_u32_le(data, eo + 16)?;
+        if note > 127 || tick > 2_000_000 {
+            continue;
+        }
+        // The second word is the note ID. Some recordings reuse it, so
+        // consume each matching NoteOff only once, in onset order.
+        let key = (read_u32_le(data, eo + 4)?, note as u8);
+        if etype == 1 {
+            if let Some(queue) = pending.get_mut(&key) {
+                if let Some(&index) = queue.front() {
+                    let event: &mut RhythmNoteEvent = &mut events[index];
+                    if tick > event.start_tick {
+                        event.duration_ticks = tick - event.start_tick;
+                        queue.pop_front();
+                    }
+                }
+            }
+            continue;
+        }
+        let vel = read_i32_le(data, eo + 12)?;
+        if vel <= 0 {
+            continue;
+        }
+        let duration = read_i32_le(data, eo + 20)?.max(0) as u32;
+        if duration == 0 {
+            pending.entry(key).or_default().push_back(events.len());
+        }
         events.push(RhythmNoteEvent {
             midi_note: note as u8,
-            velocity: ((vel.clamp(1, 100) * 127 + 50) / 100).clamp(1, 127) as u8,
-            start_tick: tick as u32,
-            duration_ticks: duration as u32,
+            // A .Music velocity of 100 is unity. Accents can reach 127.
+            velocity: vel.clamp(1, 127) as u8,
+            start_tick: tick,
+            duration_ticks: duration,
         });
+    }
+    if is_drum {
+        for event in &mut events {
+            if event.duration_ticks == 0 {
+                event.duration_ticks = 30;
+            }
+        }
+    } else {
+        events.retain(|event| event.duration_ticks > 0);
     }
     if events.is_empty() { return None; }
     events.sort_by_key(|ev| ev.start_tick);
     Some(events)
+}
+
+fn read_pitch_bends(data: &[u8], count_offset: usize) -> Arc<[PitchBend]> {
+    // Called only after extract_track_events validated this array. Type 53
+    // stores the actual multiplier in thousandths as well as a MIDI wheel value.
+    let count = read_u32_le(data, count_offset).unwrap_or(0) as usize;
+    let mut bends = Vec::new();
+    for event in data[count_offset + 4..].chunks_exact(24).take(count) {
+        if u16::from_le_bytes([event[0], event[1]]) != 53 {
+            continue;
+        }
+        let ratio = read_u32_le(event, 8).unwrap_or(0);
+        let tick = read_u32_le(event, 16).unwrap_or(u32::MAX);
+        if (1..=16000).contains(&ratio) && tick <= 2_000_000 {
+            bends.push(PitchBend { tick, ratio: ratio as f64 / 1000.0 });
+        }
+    }
+    bends.sort_by_key(|bend| bend.tick);
+    bends.into()
 }
 
 fn parse_rhythm_tracks(
@@ -1280,6 +1406,7 @@ fn parse_rhythm_tracks(
     mixer_idx: usize,
     tail_start: usize,
     instruments: &[LoadedInstrument],
+    releases: &[Option<u8>],
     version: &str,
 ) -> HashMap<u32, Vec<RhythmTrack>> {
     let mut by_section: HashMap<u32, Vec<RhythmTrack>> = HashMap::new();
@@ -1365,9 +1492,7 @@ fn parse_rhythm_tracks(
             }
         }
 
-        if events.is_empty() {
-            continue;
-        }
+        let Some(header_size) = detected_hsz else { continue };
 
         let ss_base = if detected_hsz == Some(544) || detected_hsz == Some(648) {
             172_usize
@@ -1400,13 +1525,18 @@ fn parse_rhythm_tracks(
             octave_shift,
             is_drum,
             casm_rule: None,
-            music_chord: Some(MusicChordRule {
-                mode: data.get(hdr_end + 5).copied().unwrap_or(0),
-                solo: data.get(hdr_end + 17).copied().unwrap_or(0) != 0,
-                source_root: data.get(hdr_end + 24).copied().unwrap_or(0),
-                source_type: data.get(hdr_end + 25).copied().unwrap_or(0),
-                note_low: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 26] } else { 0 },
-                note_high: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 27] } else { 127 },
+            music_chord: Some(MusicTrackSettings {
+                release: releases.get(inst_idx).copied().flatten(),
+                bends: read_pitch_bends(data, hdr_end + header_size),
+                bass_boost: None,
+                chord: MusicChordRule {
+                    mode: data.get(hdr_end + 5).copied().unwrap_or(0),
+                    solo: data.get(hdr_end + 17).copied().unwrap_or(0) != 0,
+                    source_root: data.get(hdr_end + 24).copied().unwrap_or(0),
+                    source_type: data.get(hdr_end + 25).copied().unwrap_or(0),
+                    note_low: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 26] } else { 0 },
+                    note_high: if music_version_at_least(version, (1, 5, 0)) { data[hdr_end + 27] } else { 127 },
+                },
             }),
             events,
         });
@@ -1492,6 +1622,7 @@ fn parse_music_bytes_internal(
 
     let has_explicit_inst_table = headers.first().map(|h| h.2.is_empty()).unwrap_or(false);
     let mut instruments = Vec::new();
+    let mut releases = Vec::new();
     let (inst_start_idx, inst_end_idx) = if has_explicit_inst_table {
         let count = read_u32_le(&data, headers[0].1 + 4).unwrap_or(0) as usize;
         let end = (1 + count).min(mixer_idx);
@@ -1509,6 +1640,7 @@ fn parse_music_bytes_internal(
             let is_trailing_before_mixer = !has_explicit_inst_table && i + 1 == inst_end_idx;
             if name.is_empty() && !is_trailing_before_mixer {
                 let idx = instruments.len();
+                releases.push(None);
                 instruments.push(LoadedInstrument {
                     index: idx,
                     name: format!("Empty Slot {}", idx),
@@ -1526,7 +1658,7 @@ fn parse_music_bytes_internal(
             .map(|h| h.0)
             .unwrap_or(tail_start);
         let idx = instruments.len();
-        instruments.push(parse_instrument_block(
+        let (instrument, release) = parse_instrument_block(
             &data,
             idx,
             name.clone(),
@@ -1534,10 +1666,12 @@ fn parse_music_bytes_internal(
             block_end,
             &sample_pool.entries,
             use_factory_fallback,
-        ));
+        );
+        instruments.push(instrument);
+        releases.push(release);
     }
 
-    let tracks_by_section = parse_rhythm_tracks(&data, &headers, mixer_idx, tail_start, &instruments, &version);
+    let tracks_by_section = parse_rhythm_tracks(&data, &headers, mixer_idx, tail_start, &instruments, &releases, &version);
 
     let default_bpm = sample_pool.header_bpm.unwrap_or_else(|| {
         read_u32_le(&data, 0x44)
@@ -1549,6 +1683,11 @@ fn parse_music_bytes_internal(
     let node_by_id: HashMap<u32, &TailNode> = tail_nodes.iter().map(|n| (n.id, n)).collect();
     let mut styles_map: BTreeMap<(usize, u32), RhythmStyle> = BTreeMap::new();
 
+    let bass_boost = headers
+        .iter()
+        .take(2)
+        .find(|(_, _, name)| name == "-")
+        .and_then(|(offset, _, _)| read_music_bass_boost(data, *offset, &version));
     for node in &tail_nodes {
         if node.code == 0x01 {
             if (node.section_code >> 4) == 6 {
@@ -1561,16 +1700,21 @@ fn parse_music_bytes_internal(
                 continue;
             }
             let mut tracks_raw = tracks_raw.clone();
+            for track in &mut tracks_raw {
+                if let Some(music) = &mut track.music_chord {
+                    music.bass_boost = bass_boost;
+                }
+            }
             if !music_version_at_least(&version, (1, 4, 8)) {
                 for track in &mut tracks_raw {
                     if let Some(rule) = track.music_chord.as_mut() {
-                        rule.source_root = node.source_chord_root;
-                        rule.source_type = node.source_chord_type;
+                        rule.chord.source_root = node.source_chord_root;
+                        rule.chord.source_type = node.source_chord_type;
                     }
                 }
             }
-            if tracks_raw.iter().any(|track| track.music_chord.is_some_and(|rule| rule.solo)) {
-                tracks_raw.retain(|track| track.music_chord.is_some_and(|rule| rule.solo));
+            if tracks_raw.iter().any(|track| track.music_chord.as_ref().is_some_and(|m| m.chord.solo)) {
+                tracks_raw.retain(|track| track.music_chord.as_ref().is_some_and(|m| m.chord.solo));
             }
             if tracks_raw.is_empty() { continue; }
             let parent_style = node_by_id.get(&node.parent_id).copied();
@@ -1620,6 +1764,16 @@ fn parse_music_bytes_internal(
                         } else {
                             let mut tr = t.clone();
                             tr.events = filtered;
+                            if let Some(music) = &mut tr.music_chord {
+                                // Carry the last wheel position into the trimmed pattern.
+                                let start = music.bends.partition_point(|b| b.tick < node.limit_start);
+                                music.bends = music.bends[start.saturating_sub(1)..].iter()
+                                    .take_while(|b| b.tick < node.limit_end)
+                                    .map(|b| PitchBend {
+                                        tick: b.tick.saturating_sub(node.limit_start),
+                                        ratio: b.ratio,
+                                    }).collect();
+                            }
                             Some(tr)
                         }
                     })
@@ -1813,7 +1967,7 @@ pub fn parse_instrument_bytes(
         format!("{} ({})", raw_name, file_stem)
     };
 
-    let inst = parse_instrument_block(
+    let (inst, _) = parse_instrument_block(
         &data,
         index,
         display_name,
@@ -2863,6 +3017,75 @@ fn catmull_rom(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
         + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * t3)
 }
 
+// A note owns its playback position, while the automation itself is shared by
+// all voices on the track. A second track can play the same sample unbent.
+#[derive(Debug, Clone)]
+struct BendCursor {
+    events: Arc<[PitchBend]>,
+    start_tick: u32,
+    samples_per_tick: f64,
+    next: usize,
+    frame: usize,
+    next_frame: usize,
+    ratio: f64,
+}
+
+impl BendCursor {
+    fn new(events: &Arc<[PitchBend]>, start_tick: u32, samples_per_tick: f64) -> Option<Self> {
+        if events.is_empty() {
+            return None;
+        }
+        let next = events.partition_point(|bend| bend.tick < start_tick);
+        Some(Self {
+            events: Arc::clone(events),
+            start_tick,
+            samples_per_tick,
+            next,
+            frame: 0,
+            next_frame: 0,
+            ratio: if next == 0 { 1.0 } else { events[next - 1].ratio },
+        })
+    }
+
+    fn advance(&mut self) -> f64 {
+        if self.frame >= self.next_frame {
+            self.next_frame = usize::MAX;
+            while let Some(bend) = self.events.get(self.next) {
+                let offset = ((bend.tick - self.start_tick) as f64 * self.samples_per_tick).ceil() as usize;
+                if offset > self.frame {
+                    self.next_frame = offset;
+                    break;
+                }
+                self.ratio = bend.ratio;
+                self.next += 1;
+            }
+        }
+        self.frame += 1;
+        self.ratio
+    }
+}
+
+#[derive(Debug, Clone)]
+struct MusicNote {
+    bend: Option<BendCursor>,
+    release: Option<u8>,
+    release_frame: usize,
+}
+
+impl MusicNote {
+    // Measurements with constant-amplitude samples show 10 ms envelope
+    // steps, with a ramp of two steps inside each interval.
+    fn release_gain(&mut self, frames_per_unit: f32) -> Option<f32> {
+        let units = self.release?;
+        if units <= 1 {
+            return Some(0.0);
+        }
+        let time = self.release_frame as f32 / frames_per_unit;
+        self.release_frame += 1;
+        Some(1.0 - (1.0 + time + time.fract()) / units as f32)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct SamplerVoice {
     pcm_l: Arc<Vec<f32>>,
@@ -2886,6 +3109,7 @@ struct SamplerVoice {
     exclusive_group: i32,
     inst_index: usize,
     remaining_samples: Option<usize>,
+    music: Option<MusicNote>,
     trigger_key: u8,
     from_rhythm: bool,
 }
@@ -2903,6 +3127,7 @@ struct PendingTrigger {
     pan: i32,
     fine_tune: i32,
     dur_samples: Option<usize>,
+    music: Option<MusicNote>,
 }
 
 #[inline]
@@ -3453,9 +3678,10 @@ fn collect_section_events(
                         None => continue,
                     }
                 }
-            } else if effective_is_drum || slot <= 1 || track.music_chord.is_some_and(|rule| rule.mode == 1) {
+            } else if effective_is_drum || slot <= 1 || track.music_chord.as_ref().is_some_and(|m| m.chord.mode == 1) {
                 ev.midi_note
-            } else if let Some(rule) = track.music_chord {
+            } else if let Some(settings) = &track.music_chord {
+                let rule = settings.chord;
                 let shifted = (ev.midi_note as i16
                     + track.key_move as i16
                     + (track.octave_shift * 12) as i16)
@@ -3479,8 +3705,20 @@ fn collect_section_events(
                     is_bass,
                 )
             };
+            let samples_per_tick = sr as f64 * 60.0 / (bpm.max(40.0) as f64 * 500.0);
+            let music = track.music_chord.as_ref().map(|settings| MusicNote {
+                bend: BendCursor::new(&settings.bends, ev.start_tick, samples_per_tick),
+                release: if track.instrument_index == effective_inst_idx {
+                    settings.release
+                } else {
+                    None
+                },
+                release_frame: 0,
+            });
             let dur_samples = if effective_is_drum {
                 None
+            } else if music.is_some() {
+                Some((ev.duration_ticks as f64 * samples_per_tick).round().max(1.0) as usize)
             } else {
                 let dur_sec =
                     (ev.duration_ticks.max(30) as f64 / 500.0) * (60.0 / bpm.max(40.0) as f64);
@@ -3495,6 +3733,7 @@ fn collect_section_events(
                 pan: track.pan,
                 fine_tune: track.fine_tune,
                 dur_samples,
+                music,
             });
         }
     }
@@ -3536,6 +3775,7 @@ pub struct MusicStudioArrangerEngine {
     held_upper_notes: Vec<u8>,
     pending_triggers: Vec<PendingTrigger>,
     voices: Vec<SamplerVoice>,
+    rhythm_lowpass: [f32; 2],
 }
 
 fn active_style_diagnostics<'a>(
@@ -3597,6 +3837,7 @@ impl MusicStudioArrangerEngine {
             held_upper_notes: Vec::with_capacity(128),
             pending_triggers: Vec::with_capacity(64),
             voices: Vec::with_capacity(MAX_SAMPLER_VOICES),
+            rhythm_lowpass: [0.0; 2],
         }
     }
 
@@ -3610,6 +3851,7 @@ impl MusicStudioArrangerEngine {
         self.all_notes_off();
         self.voices.clear();
         self.pending_triggers.clear();
+        self.rhythm_lowpass = [0.0; 2];
         self.rhythm_playing = false;
         self.current_tick = 0.0;
         self.pending_section = None;
@@ -3620,6 +3862,7 @@ impl MusicStudioArrangerEngine {
         let was_playing = self.rhythm_playing && self.package.is_some();
         self.all_notes_off();
         self.voices.clear();
+        self.rhythm_lowpass = [0.0; 2];
         self.rhythm_playing = was_playing && !pkg.styles.is_empty();
         self.current_tick = 0.0;
         self.pending_section = None;
@@ -4013,6 +4256,7 @@ impl MusicStudioArrangerEngine {
         } else if !playing && self.rhythm_playing {
             self.rhythm_playing = false;
             self.voices.retain(|v| !v.from_rhythm);
+            self.rhythm_lowpass = [0.0; 2];
         }
     }
 
@@ -4188,6 +4432,7 @@ impl MusicStudioArrangerEngine {
             self.pending_section = None;
             self.current_tick = 0.0;
             self.voices.retain(|v| !v.from_rhythm);
+            self.rhythm_lowpass = [0.0; 2];
         }
     }
 
@@ -4275,6 +4520,7 @@ impl MusicStudioArrangerEngine {
         tune_offset: i32,
         from_rhythm: bool,
         duration_samples: Option<usize>,
+        music: Option<MusicNote>,
     ) {
         let Some(ref pkg) = self.package else {
             return;
@@ -4389,7 +4635,9 @@ impl MusicStudioArrangerEngine {
             (midi_note as f64 - z.root_key as f64) + tune_semitones
         };
         let phase_inc = (z.sample_rate as f64 / self.sr as f64) * 2.0_f64.powf(semitones / 12.0);
-        let vel_gain = if from_rhythm {
+        let vel_gain = if music.is_some() {
+            velocity as f32 / 100.0
+        } else if from_rhythm {
             velocity as f32 / 127.0
         } else {
             (velocity as f32 / 127.0).powf(1.55)
@@ -4400,20 +4648,23 @@ impl MusicStudioArrangerEngine {
         }
 
         let is_drum = inst.is_drumkit;
-        let choke_group = if is_drum {
+        // Authored .Music drum hits are independent one-shots, even when
+        // retriggering the same key or alternating closed and open triangle.
+        let use_gm_choke = is_drum && music.is_none();
+        let choke_group = if use_gm_choke {
             drum_choke_group(midi_note)
         } else {
             0
         };
         let exclusive_group = z.exclusive_group;
-        if is_drum || exclusive_group >= 0 {
+        if use_gm_choke || exclusive_group >= 0 {
             for v in &mut self.voices {
                 if !v.choke_releasing
                     && ((exclusive_group >= 0
                         && v.inst_index == inst_index
                         && v.exclusive_group == exclusive_group)
-                        || (is_drum
-                            && v.is_drum
+                        || (use_gm_choke
+                            && v.is_drum && v.music.is_none()
                             && ((choke_group != 0 && v.choke_group == choke_group)
                                 || (v.inst_index == inst_index && v.trigger_key == trigger_key))))
                 {
@@ -4455,7 +4706,7 @@ impl MusicStudioArrangerEngine {
             pan_l,
             pan_r,
             env: 1.0,
-            attack_pos: if is_drum { 48 } else { 0 },
+            attack_pos: if is_drum || music.is_some() { 48 } else { 0 },
             releasing: false,
             choke_releasing: false,
             is_drum,
@@ -4463,6 +4714,7 @@ impl MusicStudioArrangerEngine {
             exclusive_group,
             inst_index,
             remaining_samples: if is_drum { None } else { duration_samples },
+            music,
             trigger_key,
             from_rhythm,
         });
@@ -4503,7 +4755,7 @@ impl MusicStudioArrangerEngine {
             }
             if let Some(low_inst) = self.lower_instrument {
                 let played = (note as i16 + self.transpose as i16).clamp(0, 127) as u8;
-                self.trigger_instrument_note(low_inst, played, note, velocity, 0.65 * boost, 0, 0, false, None);
+                self.trigger_instrument_note(low_inst, played, note, velocity, 0.65 * boost, 0, 0, false, None, None);
             }
             return;
         }
@@ -4530,10 +4782,10 @@ impl MusicStudioArrangerEngine {
         let played_upper = (note as i16 + (self.upper_octave as i16 * 12) + self.transpose as i16)
             .clamp(0, 127) as u8;
         let u1 = self.upper1_instrument;
-        self.trigger_instrument_note(u1, played_upper, note, velocity, 0.85 * boost, 0, 0, false, None);
+        self.trigger_instrument_note(u1, played_upper, note, velocity, 0.85 * boost, 0, 0, false, None, None);
         if let Some(u2) = self.upper2_instrument {
             if u2 != u1 {
-                self.trigger_instrument_note(u2, played_upper, note, velocity, 0.68 * boost, 0, 0, false, None);
+                self.trigger_instrument_note(u2, played_upper, note, velocity, 0.68 * boost, 0, 0, false, None, None);
             }
         }
     }
@@ -4795,6 +5047,7 @@ impl MusicStudioArrangerEngine {
                     trig.fine_tune,
                     true,
                     trig.dur_samples,
+                    trig.music,
                 );
             }
             self.pending_triggers = to_trigger;
@@ -4814,7 +5067,50 @@ impl MusicStudioArrangerEngine {
 
     fn render_sampler_voices(&mut self, out_l: &mut [f32], out_r: &mut [f32]) {
         let frames = out_l.len().min(out_r.len());
-        // Render all active polyphonic sampler voices
+        let boost = self.package.as_ref()
+            .and_then(|pkg| pkg.styles.get(self.active_style_index))
+            .and_then(|style| style.sections.first())
+            .and_then(|section| section.tracks.first())
+            .and_then(|track| track.music_chord.as_ref())
+            .and_then(|music| music.bass_boost);
+        if let Some(boost) = boost {
+            // The original sums the style tracks before applying Bass Booster.
+            // Keep the live keyboard outside that mix. Scratch buffers are
+            // bounded and neither audio path allocates here.
+            let alpha = 1.0 / (1.0 + self.sr * boost.frequency as f32 * 0.00002);
+            let wet_gain = boost.volume as f32 * 0.06;
+            let mut rhythm_l = [0.0; 256];
+            let mut rhythm_r = [0.0; 256];
+            for (l, r) in out_l[..frames].chunks_mut(256).zip(out_r[..frames].chunks_mut(256)) {
+                let vl = &mut rhythm_l[..l.len()];
+                let vr = &mut rhythm_r[..r.len()];
+                vl.fill(0.0);
+                vr.fill(0.0);
+                self.mix_sampler_voices(l, r, Some((vl, vr)));
+                for f in 0..l.len() {
+                    self.rhythm_lowpass[0] += alpha * (vl[f] - self.rhythm_lowpass[0]);
+                    self.rhythm_lowpass[1] += alpha * (vr[f] - self.rhythm_lowpass[1]);
+                    l[f] += vl[f] + wet_gain * self.rhythm_lowpass[0];
+                    r[f] += vr[f] + wet_gain * self.rhythm_lowpass[1];
+                }
+            }
+        } else {
+            self.mix_sampler_voices(&mut out_l[..frames], &mut out_r[..frames], None);
+        }
+
+        for f in 0..frames {
+            out_l[f] = clean_soft_limit(out_l[f]);
+            out_r[f] = clean_soft_limit(out_r[f]);
+        }
+    }
+
+    fn mix_sampler_voices(
+        &mut self,
+        out_l: &mut [f32],
+        out_r: &mut [f32],
+        mut rhythm_mix: Option<(&mut [f32], &mut [f32])>,
+    ) {
+        let frames = out_l.len();
         let release_step = 1.0 / (0.08 * self.sr).max(64.0);
         let choke_step = 1.0 / (0.010 * self.sr).max(32.0);
         let master = self.master_gain;
@@ -4835,6 +5131,10 @@ impl MusicStudioArrangerEngine {
             let loop_start_f = v.loop_start as f64;
             let loop_end_f = v.loop_end as f64;
             let loop_span_f = v.loop_end.saturating_sub(v.loop_start) as f64;
+            let (mix_l, mix_r) = match &mut rhythm_mix {
+                Some((l, r)) if v.music.is_some() => (&mut **l, &mut **r),
+                _ => (&mut *out_l, &mut *out_r),
+            };
             let mut alive = true;
             for f in 0..frames {
                 if let Some(ref mut rem) = v.remaining_samples {
@@ -4851,7 +5151,9 @@ impl MusicStudioArrangerEngine {
                         break;
                     }
                 } else if v.releasing {
-                    v.env -= release_step;
+                    v.env = v.music.as_mut()
+                        .and_then(|m| m.release_gain(self.sr * 0.01))
+                        .unwrap_or(v.env - release_step);
                     if v.env <= 0.0005 {
                         alive = false;
                         break;
@@ -4890,12 +5192,15 @@ impl MusicStudioArrangerEngine {
                 let idx2 = idx1 + 1;
                 let idx3 = (idx1 + 2).min(pcm_len - 1);
                 let frac = (v.pos - idx1 as f64) as f32;
-                let mut l = catmull_rom(pcm_l[idx0], pcm_l[idx1], pcm_l[idx2], pcm_l[idx3], frac);
-                let mut r = if is_mono {
-                    l
-                } else {
-                    catmull_rom(pcm_r[idx0], pcm_r[idx1], pcm_r[idx2], pcm_r[idx3], frac)
+                let interpolate = |pcm: &[f32]| {
+                    if v.music.is_some() {
+                        pcm[idx1] + frac * (pcm[idx2] - pcm[idx1])
+                    } else {
+                        catmull_rom(pcm[idx0], pcm[idx1], pcm[idx2], pcm[idx3], frac)
+                    }
                 };
+                let mut l = interpolate(pcm_l);
+                let mut r = if is_mono { l } else { interpolate(pcm_r) };
 
                 // Subtle 24-sample micro-crossfade before forward loop wrap when pre-loop audio exists
                 if v.loop_enabled && v.loop_mode == 2 && v.loop_end > v.loop_start + 32 {
@@ -4923,21 +5228,18 @@ impl MusicStudioArrangerEngine {
                 }
 
                 let env_atk = v.env * atk;
-                out_l[f] += l * env_atk * gain_l;
-                out_r[f] += r * env_atk * gain_r;
+                mix_l[f] += l * env_atk * gain_l;
+                mix_r[f] += r * env_atk * gain_r;
 
-                v.pos += (v.loop_dir as f64) * v.phase_inc;
+                let bend = v.music.as_mut().and_then(|m| m.bend.as_mut())
+                    .map_or(1.0, BendCursor::advance);
+                v.pos += (v.loop_dir as f64) * v.phase_inc * bend;
             }
             if !alive {
                 self.voices.swap_remove(i);
             } else {
                 i += 1;
             }
-        }
-
-        for f in 0..frames {
-            out_l[f] = clean_soft_limit(out_l[f]);
-            out_r[f] = clean_soft_limit(out_r[f]);
         }
     }
 }
@@ -4989,6 +5291,172 @@ mod tests {
     }
 
     #[test]
+    fn music_bass_booster_uses_the_imported_settings_on_the_rhythm_bus() {
+        let mut data: Vec<u8> = [1_u32, 0x14, 1, 50, 50, 7]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        data.extend_from_slice(b"\r1.3.0\r\xff\xff\x00\x00\x15\x00\x00\x00");
+        let boost = read_music_bass_boost(&data, data.len(), "1.3.0").unwrap();
+        assert_eq!((boost.volume, boost.frequency), (50, 50));
+        assert!(read_music_bass_boost(&data, data.len(), "1.4.0").is_none());
+        data[8] = 0;
+        assert!(read_music_bass_boost(&data, data.len(), "1.3.0").is_none());
+        data[8] = 1;
+        data[0] = 2;
+        assert!(read_music_bass_boost(&data, data.len(), "1.3.0").is_none());
+
+        let render = |boost, rhythm, block_size| {
+            let mut package = performance_fixture();
+            let package_mut = Arc::make_mut(&mut package);
+            package_mut.source_format = "music".into();
+            let track = &mut package_mut.styles[0].sections[0].tracks[0];
+            track.music_chord = Some(MusicTrackSettings {
+                chord: MusicChordRule {
+                    mode: 1,
+                    solo: false,
+                    source_root: 36,
+                    source_type: 0,
+                    note_low: 0,
+                    note_high: 127,
+                },
+                release: None,
+                bends: Arc::from([]),
+                bass_boost: boost,
+            });
+            let mut engine = MusicStudioArrangerEngine::new(48000.0);
+            engine.load_package(package);
+            if rhythm {
+                engine.set_transport(true, None, None);
+            } else {
+                engine.note_on(60, 100);
+            }
+            let mut left = vec![0.0; 4096];
+            let mut right = vec![0.0; left.len()];
+            for (l, r) in left.chunks_mut(block_size).zip(right.chunks_mut(block_size)) {
+                engine.process_block(l, r);
+            }
+            left
+        };
+        let dry = render(None, true, 4096);
+        let wet = render(Some(boost), true, 4096);
+        assert!(dry[0] > 0.0);
+        assert!((wet[0] / dry[0] - (1.0 + 3.0 / 49.0)).abs() < 1e-6);
+        assert!((wet[1024] / dry[1024] - 4.0).abs() < 1e-5);
+        assert_eq!(wet, render(Some(boost), true, 137));
+        assert_eq!(render(None, false, 137), render(Some(boost), false, 137));
+    }
+
+    #[test]
+    fn music_sample_offsets_are_in_frames_and_preserve_full_payload_size() {
+        // A stereo zone with the same trim, boost and wide tuning found on
+        // real recordings. Do not skip twice as much on stereo samples.
+        let mut bytes = vec![0u8; 97];
+        bytes[0] = 44;
+        bytes[35] = 16;
+        bytes[36] = 2;
+        bytes[37..41].copy_from_slice(&48000_u32.to_le_bytes());
+        bytes[45..49].copy_from_slice(&100_u32.to_le_bytes());
+        bytes[53..57].copy_from_slice(&350_i32.to_le_bytes());
+        bytes[61..65].copy_from_slice(&(-15000_i32).to_le_bytes());
+        bytes[65..69].copy_from_slice(&17_u32.to_le_bytes());
+        bytes[69] = 2;
+        bytes[73..77].copy_from_slice(&20_u32.to_le_bytes());
+        bytes[77..81].copy_from_slice(&90_u32.to_le_bytes());
+        for n in 0..100_i16 {
+            bytes.extend(n.to_le_bytes());
+            bytes.extend((-n).to_le_bytes());
+        }
+        let (zone, end) = parse_zone_at(&bytes, 0, &HashMap::new(), &[], 0).unwrap();
+        assert_eq!(end, bytes.len());
+        assert_eq!(zone.pcm_l.len(), 83);
+        assert_eq!(zone.pcm_l[0], 17.0 / 32768.0);
+        assert_eq!(zone.pcm_r[0], -17.0 / 32768.0);
+        assert_eq!((zone.loop_start, zone.loop_end), (3, 73));
+        assert_eq!(zone.fine_tune, -15000);
+        assert_eq!(zone.gain, 3.5);
+    }
+
+    #[test]
+    fn music_preserves_accents_and_pairs_overlapping_note_offs_once() {
+        let records = [
+            [2_i32, 7, 60, 100, 100, 0],
+            [2, 7, 60, 127, 125, 0],
+            [1, 7, 60, -1, 140, -1],
+            [1, 7, 60, -1, 160, -1],
+        ];
+        let mut bytes = (records.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(records.into_iter().flatten().flat_map(i32::to_le_bytes));
+        let events = extract_track_events(&bytes, 0, bytes.len(), 0, false, true).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!((events[0].velocity, events[0].duration_ticks), (100, 40));
+        assert_eq!((events[1].velocity, events[1].duration_ticks), (127, 35));
+    }
+
+    #[test]
+    fn music_bend_applies_before_and_during_a_note_without_retuning_other_tracks() {
+        let records = [
+            [53_i32, 0, 1122, 16383, 688, 0],
+            [2, 1, 41, 100, 750, 187],
+            [53, 0, 1000, 8192, 938, 0],
+        ];
+        let mut bytes = (records.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(records.into_iter().flatten().flat_map(i32::to_le_bytes));
+        let bends = read_pitch_bends(&bytes, 0);
+        let mut a = BendCursor::new(&bends, 750, 2.0).unwrap();
+        let mut b = BendCursor::new(&bends, 687, 2.0).unwrap();
+        assert_eq!(b.advance(), 1.0);
+        assert_eq!(b.advance(), 1.0);
+        assert_eq!(b.advance(), 1.122);
+        for _ in 0..376 {
+            assert_eq!(a.advance(), 1.122);
+        }
+        assert_eq!(a.advance(), 1.0);
+        assert_eq!(b.advance(), 1.122);
+    }
+
+    #[test]
+    fn music_short_guitar_notes_release_at_authored_tick_across_audio_blocks() {
+        let mut pkg = performance_fixture();
+        let data = Arc::make_mut(&mut pkg);
+        data.source_format = "music".into();
+        let track = &mut data.styles[0].sections[0].tracks[0];
+        track.events[0].duration_ticks = 5;
+        track.music_chord = Some(MusicTrackSettings {
+            chord: MusicChordRule {
+                mode: 0, solo: false, source_root: 36, source_type: 0,
+                note_low: 0, note_high: 127,
+            },
+            release: Some(7),
+            bends: Arc::from([]),
+            bass_boost: None,
+        });
+        for sr in [44100.0, 48000.0] {
+            let mut baseline = Vec::new();
+            for size in [512, 64, 137] {
+                let mut engine = MusicStudioArrangerEngine::new(sr);
+                engine.load_package(pkg.clone());
+                engine.set_chord(5, "Minor");
+                engine.set_transport(true, None, Some(91.0));
+                let mut audio = vec![0.0; 4096];
+                for out in audio.chunks_mut(size) {
+                    engine.process_block(out, &mut vec![0.0; out.len()]);
+                }
+                let end = (5.0 * 60.0 * sr / (91.0 * 500.0)).round() as usize;
+                assert!(audio[0] > 0.0);
+                assert_eq!(audio[end - 1], audio[0]);
+                assert!(audio[end] < audio[end - 1]);
+                assert_eq!(audio[3500], 0.0);
+                if baseline.is_empty() {
+                    baseline = audio;
+                } else {
+                    assert_eq!(audio, baseline);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn note_off_restores_zero_duration_note() {
         let mut bytes = vec![0_u8; 4 + 2 * 24];
         bytes[..4].copy_from_slice(&2_u32.to_le_bytes());
@@ -5002,7 +5470,7 @@ mod tests {
         let events = extract_track_events(&bytes, 0, bytes.len(), 0, false, true).unwrap();
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].duration_ticks, 125);
-        assert_eq!(events[0].velocity, 102); // 80% of MIDI's 127
+        assert_eq!(events[0].velocity, 80);
     }
 
     #[test]
@@ -5467,12 +5935,12 @@ mod tests {
 
     #[test]
     fn test_parse_real_music_packages_across_versions() {
-        let dir = Path::new(DEFAULT_MUSIC_STUDIO_DIR);
-        if !dir.exists() {
+        // Some installations keep the old Wine directory after moving the library.
+        let roots = [Path::new(DEFAULT_MUSIC_STUDIO_DIR), Path::new(USER_DOCUMENTS_RHYTHMS_DIR)];
+        if !roots.iter().any(|dir| dir.exists()) {
             return;
         }
-        let packs = list_music_packages_in_dir(dir);
-        assert!(!packs.is_empty(), "expected .Music packages in Wine dir");
+        let mut tested = 0;
 
         for name in [
             "Josiran_Pisadinha_GR.Music",
@@ -5483,10 +5951,10 @@ mod tests {
             "Manu_Batidao_TM.Music",
             "Washington_Brasileiro_Muel_Teclas.Music",
         ] {
-            let path = dir.join(name);
-            if !path.exists() {
+            let Some(path) = roots.iter().map(|dir| dir.join(name)).find(|p| p.is_file()) else {
                 continue;
-            }
+            };
+            tested += 1;
             let pkg = parse_music_file(&path).unwrap_or_else(|e| panic!("{}: {}", name, e));
             assert!(
                 !pkg.instruments.is_empty(),
@@ -5524,6 +5992,7 @@ mod tests {
                 total_events
             );
         }
+        assert!(tested > 0, "expected at least one reference .Music package");
     }
 
     #[test]
@@ -6192,19 +6661,27 @@ mod tests {
         }));
 
         // Open triangle 81 followed by Mute triangle 80 chokes 81 cleanly
-        engine.trigger_instrument_note(0, 81, 81, 100, 1.0, 0, 0, true, None);
+        engine.trigger_instrument_note(0, 81, 81, 100, 1.0, 0, 0, true, None, None);
         assert_eq!(engine.active_voice_count(), 1);
-        engine.trigger_instrument_note(0, 80, 80, 100, 1.0, 0, 0, true, None);
+        engine.trigger_instrument_note(0, 80, 80, 100, 1.0, 0, 0, true, None, None);
         let mut l = vec![0.0_f32; 4096];
         let mut r = vec![0.0_f32; 4096];
         engine.process_block(&mut l, &mut r);
         assert_eq!(engine.active_voice_count(), 0);
 
         // Open hi-hat 46 followed by Closed hi-hat 42 chokes 46 cleanly
-        engine.trigger_instrument_note(0, 46, 46, 100, 1.0, 0, 0, true, None);
-        engine.trigger_instrument_note(0, 42, 42, 100, 1.0, 0, 0, true, None);
+        engine.trigger_instrument_note(0, 46, 46, 100, 1.0, 0, 0, true, None, None);
+        engine.trigger_instrument_note(0, 42, 42, 100, 1.0, 0, 0, true, None, None);
         engine.process_block(&mut l, &mut r);
         assert_eq!(engine.active_voice_count(), 0);
+
+        // A .Music kit in the original player overlaps even repeated open hits.
+        let note = MusicNote { release: Some(5), bend: None, release_frame: 0 };
+        for key in [81, 81, 80] {
+            engine.trigger_instrument_note(0, key, key, 100, 1.0, 0, 0, true, None, Some(note.clone()));
+        }
+        engine.process_block(&mut l, &mut r);
+        assert_eq!(engine.active_voice_count(), 2);
     }
 
     #[test]
@@ -6349,10 +6826,10 @@ mod tests {
             uses_expansion_kit: false,
             sty_diagnostics_summary: None,
         }));
-        engine.trigger_instrument_note(0, 62, 62, 40, 1.0, 0, 0, false, None);
+        engine.trigger_instrument_note(0, 62, 62, 40, 1.0, 0, 0, false, None, None);
         assert!(Arc::ptr_eq(&engine.voices[0].pcm_l, &soft_pcm));
         engine.voices.clear();
-        engine.trigger_instrument_note(0, 62, 62, 110, 1.0, 0, 0, false, None);
+        engine.trigger_instrument_note(0, 62, 62, 110, 1.0, 0, 0, false, None, None);
         assert!(Arc::ptr_eq(&engine.voices[0].pcm_l, &loud_pcm));
     }
 
