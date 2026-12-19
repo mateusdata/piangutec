@@ -1367,13 +1367,9 @@ fn extract_track_events(
             duration_ticks: duration,
         });
     }
-    if is_drum {
-        for event in &mut events {
-            if event.duration_ticks == 0 {
-                event.duration_ticks = 30;
-            }
-        }
-    } else {
+    // With no duration or matching NoteOff, a drum hit plays to the end of
+    // its sample. Keep zero so the sampler can distinguish it from a gate.
+    if !is_drum {
         events.retain(|event| event.duration_ticks > 0);
     }
     if events.is_empty() { return None; }
@@ -3068,7 +3064,7 @@ impl BendCursor {
 #[derive(Debug, Clone)]
 struct MusicNote {
     bend: Option<BendCursor>,
-    release: Option<u8>,
+    release_units: Option<u16>,
     release_frame: usize,
 }
 
@@ -3076,7 +3072,7 @@ impl MusicNote {
     // Measurements with constant-amplitude samples show 10 ms envelope
     // steps, with a ramp of two steps inside each interval.
     fn release_gain(&mut self, frames_per_unit: f32) -> Option<f32> {
-        let units = self.release?;
+        let units = self.release_units?;
         if units <= 1 {
             return Some(0.0);
         }
@@ -3708,17 +3704,24 @@ fn collect_section_events(
             let samples_per_tick = sr as f64 * 60.0 / (bpm.max(40.0) as f64 * 500.0);
             let music = track.music_chord.as_ref().map(|settings| MusicNote {
                 bend: BendCursor::new(&settings.bends, ev.start_tick, samples_per_tick),
-                release: if track.instrument_index == effective_inst_idx {
-                    settings.release
+                release_units: if track.instrument_index == effective_inst_idx {
+                    // Drum kits use 100 ms per release unit. Melodic instruments
+                    // use 10 ms. Both use the same envelope steps.
+                    let multiplier = if effective_is_drum { 10 } else { 1 };
+                    settings.release.map(|release| u16::from(release) * multiplier)
                 } else {
                     None
                 },
                 release_frame: 0,
             });
-            let dur_samples = if effective_is_drum {
+            let dur_samples = if let Some(note) = &music {
+                if effective_is_drum && (note.release_units.is_none() || ev.duration_ticks == 0) {
+                    None
+                } else {
+                    Some((ev.duration_ticks as f64 * samples_per_tick).round().max(1.0) as usize)
+                }
+            } else if effective_is_drum {
                 None
-            } else if music.is_some() {
-                Some((ev.duration_ticks as f64 * samples_per_tick).round().max(1.0) as usize)
             } else {
                 let dur_sec =
                     (ev.duration_ticks.max(30) as f64 / 500.0) * (60.0 / bpm.max(40.0) as f64);
@@ -4648,8 +4651,8 @@ impl MusicStudioArrangerEngine {
         }
 
         let is_drum = inst.is_drumkit;
-        // Authored .Music drum hits are independent one-shots, even when
-        // retriggering the same key or alternating closed and open triangle.
+        // Each .Music hit releases independently using its own NoteOff.
+        // Repeating a key does not choke earlier .Music voices.
         let use_gm_choke = is_drum && music.is_none();
         let choke_group = if use_gm_choke {
             drum_choke_group(midi_note)
@@ -4713,7 +4716,7 @@ impl MusicStudioArrangerEngine {
             choke_group,
             exclusive_group,
             inst_index,
-            remaining_samples: if is_drum { None } else { duration_samples },
+            remaining_samples: duration_samples.filter(|_| !is_drum || music.is_some()),
             music,
             trigger_key,
             from_rhythm,
@@ -5413,6 +5416,69 @@ mod tests {
         }
         assert_eq!(a.advance(), 1.0);
         assert_eq!(b.advance(), 1.122);
+    }
+
+    #[test]
+    fn music_drum_notes_release_independently_using_the_kit_envelope() {
+        // One explicit NoteOff at 93 ms and one hit with no authored end.
+        let records = [
+            [2_i32, 1, 60, 100, 0, 0],
+            [1, 1, 60, -1, 93, -1],
+            [2, 2, 60, 100, 0, 0],
+        ];
+        let mut bytes = (records.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(records.into_iter().flatten().flat_map(i32::to_le_bytes));
+        let events = extract_track_events(&bytes, 0, bytes.len(), 0, true, true).unwrap();
+        assert_eq!(events[0].duration_ticks, 93);
+        assert_eq!(events[1].duration_ticks, 0);
+
+        let render = |event: &RhythmNoteEvent, release, block_size| {
+            let mut package = performance_fixture();
+            let data = Arc::make_mut(&mut package);
+            data.source_format = "music".into();
+            data.instruments[0].is_drumkit = true;
+            let track = &mut data.styles[0].sections[0].tracks[0];
+            track.is_drum = true;
+            track.events = vec![event.clone()];
+            track.music_chord = Some(MusicTrackSettings {
+                chord: MusicChordRule {
+                    mode: 0,
+                    solo: false,
+                    source_root: 36,
+                    source_type: 0,
+                    note_low: 0,
+                    note_high: 127,
+                },
+                release,
+                bends: Arc::from([]),
+                bass_boost: None,
+            });
+            let mut engine = MusicStudioArrangerEngine::new(48000.0);
+            engine.load_package(package);
+            engine.set_transport(true, None, Some(120.0));
+            let mut left = vec![0.0; 32000];
+            let mut right = vec![0.0; left.len()];
+            for (l, r) in left.chunks_mut(block_size).zip(right.chunks_mut(block_size)) {
+                engine.process_block(l, r);
+            }
+            left
+        };
+
+        let gated = render(&events[0], Some(5), 512);
+        let one_shot = render(&events[1], Some(5), 512);
+        let unknown_envelope = render(&events[0], None, 512);
+        let end = 93 * 48;
+        assert_eq!(gated[..end], one_shot[..end]);
+        assert!(gated[end] < one_shot[end]);
+        // A kit release of 5 takes about 500 ms after NoteOff.
+        let midpoint = end + 240 * 48;
+        assert!(gated[midpoint] > one_shot[midpoint] * 0.45);
+        assert!(gated[midpoint] < one_shot[midpoint] * 0.55);
+        assert_eq!(gated[end + 500 * 48], 0.0);
+        assert!(one_shot[end + 500 * 48] > 0.0);
+        assert_eq!(one_shot, unknown_envelope);
+        assert_eq!(render(&events[0], Some(0), 137)[end], 0.0);
+        assert_eq!(gated, render(&events[0], Some(5), 137));
     }
 
     #[test]
@@ -6676,7 +6742,7 @@ mod tests {
         assert_eq!(engine.active_voice_count(), 0);
 
         // A .Music kit in the original player overlaps even repeated open hits.
-        let note = MusicNote { release: Some(5), bend: None, release_frame: 0 };
+        let note = MusicNote { release_units: Some(50), bend: None, release_frame: 0 };
         for key in [81, 81, 80] {
             engine.trigger_instrument_note(0, key, key, 100, 1.0, 0, 0, true, None, Some(note.clone()));
         }
