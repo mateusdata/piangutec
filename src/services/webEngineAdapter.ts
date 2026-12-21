@@ -1,6 +1,8 @@
 import wasmUrl from "../wasm-pkg/music_studio_wasm_bg.wasm?url";
 import workletUrl from "../audio/musicStudioWorklet.ts?worker&url";
 import type {
+  AudioRecordingResult,
+  AudioRecordingStatus,
   CleanupReport,
   DuplicateScan,
   EngineParams,
@@ -14,6 +16,7 @@ import type {
   MusicPackageSummary,
   PresetData,
 } from "../types/engine";
+import { WebAudioRecorder } from "./webAudioRecorder";
 import {
   discoverKontaktBundlesInFiles,
   extractRootFolderName,
@@ -158,6 +161,7 @@ export class WebEngineAdapter {
 
   private musicLibrary = new Map<string, StoredWebEntry>();
   private importedFolders = new Map<WebFolderMode, RuntimeWebFolder>();
+  private audioRecorder = new WebAudioRecorder();
   private configurationRestore: Promise<void> | null = null;
   private folderRestore: Promise<RestoredWebFolders> | null = null;
   private folderQueue = Promise.resolve();
@@ -1320,5 +1324,21 @@ export class WebEngineAdapter {
 
   async showMainWindow(): Promise<void> {
     // No-op on web; DOM is already visible.
+  }
+
+  async startAudioRecording(): Promise<AudioRecordingStatus> {
+    await this.ensureReady();
+    if (!this.ctx || !this.node) {
+      throw new Error("Motor de áudio Web não inicializado.");
+    }
+    return this.audioRecorder.start(this.ctx, this.node);
+  }
+
+  async stopAudioRecording(): Promise<AudioRecordingResult> {
+    return this.audioRecorder.stop();
+  }
+
+  getAudioRecordingStatus(): AudioRecordingStatus {
+    return this.audioRecorder.getStatus();
   }
 }

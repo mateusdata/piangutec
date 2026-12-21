@@ -95,6 +95,11 @@ pub fn run() {
             commands::load_kontakt_package,
             commands::pick_kontakt_dialog,
             commands::pick_kontakt_folder_dialog,
+            commands::start_audio_recording,
+            commands::stop_audio_recording,
+            commands::get_audio_recording_status,
+            commands::reveal_recording_in_folder,
+            commands::open_recording_file,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Piangutec application");

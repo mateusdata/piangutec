@@ -249,6 +249,26 @@ export interface AudioDriverStatus {
   asio_devices: string[];
 }
 
+export interface AudioRecordingStatus {
+  recording: boolean;
+  elapsed_secs: number;
+  sample_rate: number;
+  mic_active: boolean;
+  mic_name: string | null;
+  file_name: string | null;
+}
+
+export interface AudioRecordingResult {
+  file_name: string;
+  file_path: string | null;
+  download_url?: string | null;
+  duration_secs: number;
+  sample_rate: number;
+  mic_active: boolean;
+  mic_name: string | null;
+  size_bytes: number;
+}
+
 export interface MidiPortInfo {
   index: number;
   name: string;

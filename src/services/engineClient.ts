@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AudioDriverStatus,
+  AudioRecordingResult,
+  AudioRecordingStatus,
   CleanupReport,
   DuplicateScan,
   EngineParams,
@@ -447,5 +449,38 @@ export const engineClient = {
       active_device: null,
       asio_devices: [],
     };
+  },
+
+  async startAudioRecording(): Promise<AudioRecordingStatus> {
+    if (this.isTauri()) {
+      return invoke<AudioRecordingStatus>("start_audio_recording");
+    }
+    return getWebAdapter().startAudioRecording();
+  },
+
+  async stopAudioRecording(): Promise<AudioRecordingResult> {
+    if (this.isTauri()) {
+      return invoke<AudioRecordingResult>("stop_audio_recording");
+    }
+    return getWebAdapter().stopAudioRecording();
+  },
+
+  async getAudioRecordingStatus(): Promise<AudioRecordingStatus> {
+    if (this.isTauri()) {
+      return invoke<AudioRecordingStatus>("get_audio_recording_status");
+    }
+    return getWebAdapter().getAudioRecordingStatus();
+  },
+
+  async revealRecordingInFolder(path: string): Promise<void> {
+    if (this.isTauri()) {
+      return invoke<void>("reveal_recording_in_folder", { path });
+    }
+  },
+
+  async openRecordingFile(path: string): Promise<void> {
+    if (this.isTauri()) {
+      return invoke<void>("open_recording_file", { path });
+    }
   },
 };

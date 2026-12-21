@@ -5,6 +5,7 @@ import {
   Disc,
   FileMusic,
   FolderOpen,
+  Mic,
   Minus,
   Plus,
   Settings2,
@@ -63,6 +64,11 @@ export interface ArrangerTopbarProps {
   audioDriverStatus?: AudioDriverStatus | null;
   audioDriverBusy?: boolean;
   onAudioDriverChange?: (driver: string, deviceName?: string | null) => void;
+  isRecording?: boolean;
+  recordingBusy?: boolean;
+  recordingElapsedSecs?: number;
+  recordingMicActive?: boolean;
+  onToggleRecording?: () => void;
 }
 
 const FORMAT_FILTER_OPTIONS: { id: LibraryFormatFilter; label: string }[] = [
@@ -136,6 +142,11 @@ export function ArrangerTopbar({
   audioDriverStatus,
   audioDriverBusy = false,
   onAudioDriverChange,
+  isRecording = false,
+  recordingBusy = false,
+  recordingElapsedSecs = 0,
+  recordingMicActive = false,
+  onToggleRecording,
 }: ArrangerTopbarProps) {
   const webBuffer = telemetry?.web_audio_buffer;
   const observedWebBuffer = telemetry?.buffer_size || 128;
@@ -525,6 +536,34 @@ export function ArrangerTopbar({
       </div>
 
       <div className="telemetry-strip">
+        {onToggleRecording && (
+          <button
+            type="button"
+            className={`meter-pill rec-pill-btn${isRecording ? " recording" : ""}`}
+            disabled={recordingBusy}
+            aria-label={isRecording ? "Parar gravação" : "Iniciar gravação"}
+            aria-pressed={isRecording}
+            title={
+              isRecording
+                ? `Parar gravação (Alt+R)${recordingMicActive ? " • Áudio + Mic" : " • Somente áudio interno"}`
+                : "Gravar áudio interno + microfone (Alt+R)"
+            }
+            onClick={onToggleRecording}
+          >
+            <span className="rec-dot" aria-hidden="true" />
+            <span className="rec-label">
+              {isRecording
+                ? `${String(Math.floor(recordingElapsedSecs / 60)).padStart(2, "0")}:${String(
+                    Math.floor(recordingElapsedSecs % 60),
+                  ).padStart(2, "0")}`
+                : "REC"}
+            </span>
+            {isRecording && recordingMicActive && (
+              <Mic size={11} className="rec-mic-icon" aria-hidden="true" />
+            )}
+          </button>
+        )}
+
         <div className="meter-pill volume-pill" role="group" aria-label="Master Volume Controls">
           <Volume2 size={13} color="#60a5fa" />
           <button

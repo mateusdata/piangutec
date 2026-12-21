@@ -5,8 +5,10 @@ import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
 import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
 import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
+import { RecordingToast } from "./components/RecordingToast";
 import type {
   AudioDriverStatus,
+  AudioRecordingResult,
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
@@ -266,6 +268,66 @@ export function App() {
   const [toolsBusy, setToolsBusy] = useState(false);
   const toolsPending = useRef(false);
   const [styleControlHidden, setStyleControlHidden] = useState(false);
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingBusy, setRecordingBusy] = useState(false);
+  const recordingBusyRef = useRef(false);
+  const [recordingElapsedSecs, setRecordingElapsedSecs] = useState(0);
+  const [recordingMicActive, setRecordingMicActive] = useState(false);
+  const [recordingResult, setRecordingResult] = useState<AudioRecordingResult | null>(null);
+  const recordingStartedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!isRecording) return;
+    const id = window.setInterval(() => {
+      const elapsed = Math.max(0, (performance.now() - recordingStartedAtRef.current) / 1000);
+      setRecordingElapsedSecs(elapsed);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [isRecording]);
+
+  const handleToggleRecording = useCallback(async () => {
+    if (recordingBusyRef.current) return;
+    if (!engineClient.hasLiveBackend()) {
+      setStatusMsg("Gravação requer motor de áudio ativo.");
+      return;
+    }
+    recordingBusyRef.current = true;
+    setRecordingBusy(true);
+    try {
+      if (!isRecording) {
+        setRecordingResult(null);
+        const st = await engineClient.startAudioRecording();
+        recordingStartedAtRef.current = performance.now();
+        setRecordingElapsedSecs(0);
+        setRecordingMicActive(st.mic_active);
+        setIsRecording(true);
+        appendLog(
+          st.mic_active
+            ? `Gravação iniciada (áudio interno + ${st.mic_name ?? "microfone padrão"}).`
+            : "Gravação iniciada (somente áudio interno; microfone indisponível).",
+          "Gravação",
+        );
+      } else {
+        const res = await engineClient.stopAudioRecording();
+        setIsRecording(false);
+        setRecordingElapsedSecs(0);
+        setRecordingMicActive(false);
+        setRecordingResult(res);
+        appendLog(
+          res.file_path
+            ? `Gravação salva em ${res.file_path}`
+            : `Gravação baixada: ${res.file_name}`,
+          "Gravação",
+        );
+      }
+    } catch (error) {
+      setStatusMsg(`Erro na gravação: ${String(error)}`);
+    } finally {
+      recordingBusyRef.current = false;
+      setRecordingBusy(false);
+    }
+  }, [appendLog, isRecording, setStatusMsg]);
 
   // Track original BPM per loaded rhythm/style (never overwritten by manual BPM edits)
   const originalBpmStyleKeyRef = useRef<string>("");
@@ -1373,6 +1435,12 @@ export function App() {
       }
 
       const key = event.key;
+      if (event.altKey && !event.ctrlKey && !event.metaKey && (key === "r" || key === "R")) {
+        event.preventDefault();
+        void handleToggleRecording();
+        return;
+      }
+
       if (!event.ctrlKey && key === "F11") {
         event.preventDefault();
         void engineClient.toggleFullscreen().catch(() => {});
@@ -1410,7 +1478,7 @@ export function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [arranger.loaded, availableSections, handleSectionClick, handleTogglePlay]);
+  }, [arranger.loaded, availableSections, handleSectionClick, handleTogglePlay, handleToggleRecording]);
 
   return (
     <div className="studio-shell">
@@ -1453,6 +1521,13 @@ export function App() {
         audioDriverBusy={audioDriverBusy}
         onAudioDriverChange={(driver, dev) => {
           void handleAudioDriverChange(driver, dev);
+        }}
+        isRecording={isRecording}
+        recordingBusy={recordingBusy}
+        recordingElapsedSecs={recordingElapsedSecs}
+        recordingMicActive={recordingMicActive}
+        onToggleRecording={() => {
+          void handleToggleRecording();
         }}
       />
 
@@ -1551,6 +1626,22 @@ export function App() {
           }}
         />
       </main>
+
+      <RecordingToast
+        result={recordingResult}
+        isDesktop={engineClient.isTauri()}
+        onClose={() => setRecordingResult(null)}
+        onRevealFolder={(path) => {
+          void engineClient.revealRecordingInFolder(path).catch((err) => {
+            setStatusMsg(`Erro ao abrir pasta: ${String(err)}`);
+          });
+        }}
+        onOpenFile={(path) => {
+          void engineClient.openRecordingFile(path).catch((err) => {
+            setStatusMsg(`Erro ao reproduzir gravação: ${String(err)}`);
+          });
+        }}
+      />
 
       <footer className="keyboard-dock keyboard-dock-compact">
         <div className="app-build-version" aria-label="Versão de compilação">

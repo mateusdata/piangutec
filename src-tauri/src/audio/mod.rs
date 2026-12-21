@@ -1,4 +1,7 @@
 mod configuration;
+pub mod recorder;
+
+pub use recorder::{AudioRecordingResult, AudioRecordingStatus};
 
 use crate::contracts::{
     EngineParams, EngineSnapshot, EngineTelemetry, InstrumentModel, MidiCcMapping, MidiConfig,
@@ -139,6 +142,7 @@ pub struct SharedAudioState {
     pub arranger_summary: RwLock<MusicPackageSummary>,
     pub active_soundfont_path: RwLock<Option<PathBuf>>,
     pub user_imported_instruments: RwLock<Vec<LoadedInstrument>>,
+    pub recorder: Arc<recorder::AudioRecorder>,
 }
 
 pub struct AudioEngineManager {
@@ -620,6 +624,7 @@ impl AudioEngineManager {
             arranger_summary: RwLock::new(MusicPackageSummary::default()),
             active_soundfont_path: RwLock::new(None),
             user_imported_instruments: RwLock::new(Vec::new()),
+            recorder: Arc::new(recorder::AudioRecorder::new()),
         });
 
         let keep_alive = Arc::new(AtomicBool::new(true));
@@ -1368,6 +1373,7 @@ impl AudioEngineManager {
                     let mut peak_r = 0.0_f32;
                     let mut sq_l = 0.0_f32;
                     let mut sq_r = 0.0_f32;
+                    let rec_active = cb_shared.recorder.is_recording();
                     // Backend periods may exceed the requested ring. Reuse scratch
                     // storage in chunks instead of growing vectors on the audio thread.
                     let capacity = rt.buf_l.len().min(rt.buf_r.len());
@@ -1391,6 +1397,9 @@ impl AudioEngineManager {
                             };
                             let l = slice_l[frame] * fade;
                             let r = slice_r[frame] * fade;
+                            if rec_active {
+                                cb_shared.recorder.push_loopback_stereo(l, r);
+                            }
                             peak_l = peak_l.max(l.abs());
                             peak_r = peak_r.max(r.abs());
                             sq_l += l * l;
@@ -2487,6 +2496,19 @@ impl AudioEngineManager {
         }
         writer.finalize().map_err(|e| e.to_string())?;
         Ok(path.to_string_lossy().to_string())
+    }
+
+    pub fn start_audio_recording(&self, output_dir: PathBuf) -> Result<AudioRecordingStatus, String> {
+        let sr = self.shared.telemetry.read().sample_rate.max(44100);
+        self.shared.recorder.start(output_dir, sr)
+    }
+
+    pub fn stop_audio_recording(&self) -> Result<AudioRecordingResult, String> {
+        self.shared.recorder.stop()
+    }
+
+    pub fn get_audio_recording_status(&self) -> AudioRecordingStatus {
+        self.shared.recorder.status()
     }
 }
 

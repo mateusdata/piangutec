@@ -11,7 +11,7 @@ use crate::music_studio::{
 use crate::style_library::{self, CleanupReport, DuplicateScan};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::State;
+use tauri::{Manager, State};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ImportedFolderResult {
@@ -735,6 +735,7 @@ pub fn exit_application(
     app: tauri::AppHandle,
     engine: State<'_, Arc<AudioEngineManager>>,
 ) {
+    let _ = engine.stop_audio_recording();
     let _ = engine.set_arranger_transport(false, None, None, None, None);
     engine.all_notes_off();
     app.exit(0);
@@ -884,4 +885,46 @@ pub async fn pick_kontakt_folder_dialog(
     })
     .await
     .map_err(|e| format!("Falha na tarefa: {e}"))?
+}
+
+#[tauri::command]
+pub async fn start_audio_recording(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::AudioRecordingStatus, String> {
+    let downloads_dir = app
+        .path()
+        .download_dir()
+        .unwrap_or_else(|_| crate::audio::recorder::fallback_downloads_dir());
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.start_audio_recording(downloads_dir))
+        .await
+        .map_err(|e| format!("Falha ao iniciar gravação: {e}"))?
+}
+
+#[tauri::command]
+pub async fn stop_audio_recording(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::AudioRecordingResult, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.stop_audio_recording())
+        .await
+        .map_err(|e| format!("Falha ao finalizar gravação: {e}"))?
+}
+
+#[tauri::command]
+pub fn get_audio_recording_status(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> crate::audio::AudioRecordingStatus {
+    engine.get_audio_recording_status()
+}
+
+#[tauri::command]
+pub fn reveal_recording_in_folder(path: String) -> Result<(), String> {
+    crate::audio::recorder::reveal_in_file_manager(Path::new(&path))
+}
+
+#[tauri::command]
+pub fn open_recording_file(path: String) -> Result<(), String> {
+    crate::audio::recorder::open_with_default_app(Path::new(&path))
 }
