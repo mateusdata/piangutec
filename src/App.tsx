@@ -3,7 +3,7 @@ import { engineClient } from "./services/engineClient";
 import { ArrangerTopbar, type StudioAppMode } from "./components/ArrangerTopbar";
 import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
 import { resolveStyWarnings } from "./components/LcdPanel";
-import { DEFAULT_VELOCITY_CURVE, VelocitySettings } from "./components/VelocitySettings";
+import { DEFAULT_VELOCITY_CURVE } from "./components/VelocitySettings";
 import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
 import { RecordingToast } from "./components/RecordingToast";
 import type {
@@ -233,7 +233,6 @@ export function App() {
   const [telemetry, setTelemetry] = useState<EngineTelemetry | null>(null);
   const [midiPorts, setMidiPorts] = useState<MidiPortInfo[]>([]);
   const [selectedMidiPort, setSelectedMidiPort] = useState<string>("");
-  const [velocityOpen, setVelocityOpen] = useState(false);
   const [midiConfig, setMidiConfig] = useState<MidiConfig>({
     selected_port: null, channel: 0, microtonal_multichannel: false, transpose: 0,
     key_range_mode: "Full88", velocity_curve: DEFAULT_VELOCITY_CURVE.map(([x, y]) => [x, y]), cc_mappings: [],
@@ -333,6 +332,11 @@ export function App() {
   const originalBpmStyleKeyRef = useRef<string>("");
   const [originalBpm, setOriginalBpm] = useState<number>(arranger.bpm);
   const lastMainVariationRef = useRef<string>("Variation 1");
+  const rhythmPlayingRef = useRef<boolean>(arranger.rhythm_playing);
+
+  useEffect(() => {
+    rhythmPlayingRef.current = arranger.rhythm_playing;
+  }, [arranger.rhythm_playing]);
 
   useEffect(() => {
     if (arranger.active_section.startsWith("Variation")) {
@@ -527,8 +531,9 @@ export function App() {
     [snapshot],
   );
 
-  const handleLoadPackage = useCallback(async (filePath: string, autoPlayOnSwitch = true) => {
+  const handleLoadPackage = useCallback(async (filePath: string, autoPlayOnSwitch?: boolean) => {
     if (!filePath) return;
+    const shouldPlay = autoPlayOnSwitch ?? rhythmPlayingRef.current;
     arrangerRevision.current++;
     if (!engineClient.hasLiveBackend()) {
       const name = filePath.split("/").pop() ?? filePath;
@@ -543,7 +548,7 @@ export function App() {
         file_name: name,
         file_path: filePath,
         source_format: isSty ? "sty" : "music",
-        rhythm_playing: autoPlayOnSwitch ? true : prev.rhythm_playing,
+        rhythm_playing: shouldPlay,
       }));
       setStatusMsg(`Preview selecionado: ${name}`);
       return;
@@ -551,8 +556,10 @@ export function App() {
     setStatusMsg("Importando pacote...");
     try {
       let nextState = await engineClient.loadMusicPackage(filePath);
-      if (autoPlayOnSwitch && !nextState.rhythm_playing && nextState.styles.length > 0) {
+      if (shouldPlay && !nextState.rhythm_playing && nextState.styles.length > 0) {
         nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+      } else if (!shouldPlay && nextState.rhythm_playing) {
+        nextState = await engineClient.setArrangerTransport(false, null, null, null, null);
       }
       arrangerRevision.current++;
       if (!importedMusicFolder) {
@@ -567,8 +574,9 @@ export function App() {
     }
   }, [importedMusicFolder]);
 
-  const handleLoadKontaktPackage = useCallback(async (filePath: string, autoPlayOnSwitch = true) => {
+  const handleLoadKontaktPackage = useCallback(async (filePath: string, autoPlayOnSwitch?: boolean) => {
     if (!filePath) return;
+    const shouldPlay = autoPlayOnSwitch ?? rhythmPlayingRef.current;
     arrangerRevision.current++;
     if (!engineClient.hasLiveBackend()) {
       const name = filePath.split("/").pop() ?? filePath;
@@ -577,7 +585,7 @@ export function App() {
         file_name: name,
         file_path: filePath,
         source_format: "kontakt",
-        rhythm_playing: autoPlayOnSwitch ? true : prev.rhythm_playing,
+        rhythm_playing: shouldPlay,
       }));
       setStatusMsg(`Kit (preview): ${name}`);
       return;
@@ -585,8 +593,10 @@ export function App() {
     setStatusMsg("Carregando kit (.nkm / .ncw + .STY)...");
     try {
       let nextState = await engineClient.loadKontaktPackage(filePath);
-      if (autoPlayOnSwitch && !nextState.rhythm_playing && nextState.styles.length > 0) {
+      if (shouldPlay && !nextState.rhythm_playing && nextState.styles.length > 0) {
         nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+      } else if (!shouldPlay && nextState.rhythm_playing) {
+        nextState = await engineClient.setArrangerTransport(false, null, null, null, null);
       }
       arrangerRevision.current++;
       setArranger(nextState);
@@ -972,13 +982,16 @@ export function App() {
 
   const handleSelectStyle = useCallback(async (idx: number) => {
     if (!Number.isFinite(idx)) return;
+    const wasPlaying = rhythmPlayingRef.current;
     if (!engineClient.hasLiveBackend()) {
-      setArranger((prev) => ({ ...prev, active_style_index: idx, rhythm_playing: true }));
+      setArranger((prev) => ({ ...prev, active_style_index: idx }));
       return;
     }
     let nextState = await engineClient.setArrangerStyle(idx);
-    if (!nextState.rhythm_playing && nextState.styles.length > 0) {
+    if (wasPlaying && !nextState.rhythm_playing && nextState.styles.length > 0) {
       nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+    } else if (!wasPlaying && nextState.rhythm_playing) {
+      nextState = await engineClient.setArrangerTransport(false, null, null, null, null);
     }
     arrangerRevision.current++;
     setArranger(nextState);
@@ -1160,6 +1173,35 @@ export function App() {
       return;
     }
     const nextState = await engineClient.setArrangerTrackVolume(slot, vol);
+    arrangerRevision.current++;
+    setArranger(nextState);
+  }, []);
+
+  const handleChordSelect = useCallback(async (rootPc: number, quality: string) => {
+    const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const suffix =
+      quality === "Minor"
+        ? "m"
+        : quality === "Min7"
+          ? "m7"
+          : quality === "Dom7"
+            ? "7"
+            : "";
+    const label = `${NOTE_NAMES[((rootPc % 12) + 12) % 12]}${suffix}`;
+    if (!engineClient.hasLiveBackend()) {
+      setArranger((prev) => ({
+        ...prev,
+        detected_chord_root: rootPc,
+        detected_chord_quality: quality,
+        detected_chord: label,
+        rhythm_playing: prev.sync_start ? true : prev.rhythm_playing,
+      }));
+      return;
+    }
+    let nextState = await engineClient.setArrangerChord(rootPc, quality);
+    if (nextState.sync_start && !nextState.rhythm_playing && nextState.styles.length > 0) {
+      nextState = await engineClient.setArrangerTransport(true, null, null, null, null);
+    }
     arrangerRevision.current++;
     setArranger(nextState);
   }, []);
@@ -1532,7 +1574,6 @@ export function App() {
       />
 
       {logsOpen && <LogsDialog entries={logs} telemetry={telemetry} onClear={() => setLogs([])} onClose={() => setLogsOpen(false)} />}
-      {velocityOpen && <VelocitySettings config={midiConfig} onChange={handleVelocityCurve} onClose={() => setVelocityOpen(false)} />}
 
       <main className="arranger-workspace arranger-workspace-skin">
         <NativeArrangerConsole
@@ -1603,6 +1644,9 @@ export function App() {
           onApplyOts={(otsIdx) => {
             void handleApplyOts(otsIdx);
           }}
+          onChordSelect={(rootPc, quality) => {
+            void handleChordSelect(rootPc, quality);
+          }}
           onToggleSustain={handleToggleSustain}
           onPanic={handlePanic}
           onPrevStyle={() => handleStepStyle(-1)}
@@ -1613,7 +1657,7 @@ export function App() {
           onPickSoundfontDialog={() => {
             void handlePickSoundfontDialog();
           }}
-          onOpenVelocitySettings={() => setVelocityOpen(true)}
+          onOpenVelocitySettings={() => {}}
           onNoteOn={(note, vel) => {
             if (engineClient.hasLiveBackend()) {
               engineClient.noteOn(note, vel).catch(() => {});

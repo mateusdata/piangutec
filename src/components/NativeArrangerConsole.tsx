@@ -58,6 +58,7 @@ export interface NativeArrangerConsoleProps {
     chordMode?: string | null,
   ) => void;
   onApplyOts: (otsIndex: number) => void;
+  onChordSelect?: (rootPc: number, quality: string) => void;
   onToggleSustain: () => void;
   onPanic: () => void;
   onPrevStyle: () => void;
@@ -70,6 +71,81 @@ export interface NativeArrangerConsoleProps {
 }
 
 type DialMode = "tempo" | "octave" | "transpose";
+
+interface QuickChordDef {
+  label: string;
+  rootPc: number;
+  quality: "Major" | "Minor" | "Min7" | "Dom7";
+}
+
+const QUICK_CHORD_GROUPS: { title: string; chords: QuickChordDef[] }[] = [
+  {
+    title: "Maiores",
+    chords: [
+      { label: "C", rootPc: 0, quality: "Major" },
+      { label: "D", rootPc: 2, quality: "Major" },
+      { label: "E", rootPc: 4, quality: "Major" },
+      { label: "F", rootPc: 5, quality: "Major" },
+      { label: "G", rootPc: 7, quality: "Major" },
+      { label: "A", rootPc: 9, quality: "Major" },
+      { label: "B", rootPc: 11, quality: "Major" },
+    ],
+  },
+  {
+    title: "Menores",
+    chords: [
+      { label: "Cm", rootPc: 0, quality: "Minor" },
+      { label: "Dm", rootPc: 2, quality: "Minor" },
+      { label: "Em", rootPc: 4, quality: "Minor" },
+      { label: "Fm", rootPc: 5, quality: "Minor" },
+      { label: "Gm", rootPc: 7, quality: "Minor" },
+      { label: "Am", rootPc: 9, quality: "Minor" },
+      { label: "Bm", rootPc: 11, quality: "Minor" },
+    ],
+  },
+  {
+    title: "Menores 7ª",
+    chords: [
+      { label: "Cm7", rootPc: 0, quality: "Min7" },
+      { label: "Dm7", rootPc: 2, quality: "Min7" },
+      { label: "Em7", rootPc: 4, quality: "Min7" },
+      { label: "Fm7", rootPc: 5, quality: "Min7" },
+      { label: "Gm7", rootPc: 7, quality: "Min7" },
+      { label: "Am7", rootPc: 9, quality: "Min7" },
+      { label: "Bm7", rootPc: 11, quality: "Min7" },
+    ],
+  },
+  {
+    title: "Sustenidos",
+    chords: [
+      { label: "C#", rootPc: 1, quality: "Major" },
+      { label: "D#", rootPc: 3, quality: "Major" },
+      { label: "F#", rootPc: 6, quality: "Major" },
+      { label: "G#", rootPc: 8, quality: "Major" },
+      { label: "A#", rootPc: 10, quality: "Major" },
+      { label: "C#m", rootPc: 1, quality: "Minor" },
+      { label: "D#m", rootPc: 3, quality: "Minor" },
+      { label: "F#m", rootPc: 6, quality: "Minor" },
+      { label: "G#m", rootPc: 8, quality: "Minor" },
+      { label: "A#m", rootPc: 10, quality: "Minor" },
+    ],
+  },
+  {
+    title: "Sustenidos 7ª",
+    chords: [
+      { label: "C#7", rootPc: 1, quality: "Dom7" },
+      { label: "D#7", rootPc: 3, quality: "Dom7" },
+      { label: "F#7", rootPc: 6, quality: "Dom7" },
+      { label: "G#7", rootPc: 8, quality: "Dom7" },
+      { label: "A#7", rootPc: 10, quality: "Dom7" },
+      { label: "C#m7", rootPc: 1, quality: "Min7" },
+      { label: "D#m7", rootPc: 3, quality: "Min7" },
+      { label: "F#m7", rootPc: 6, quality: "Min7" },
+      { label: "G#m7", rootPc: 8, quality: "Min7" },
+      { label: "A#m7", rootPc: 10, quality: "Min7" },
+    ],
+  },
+];
 type LcdTab = "main" | "voices" | "mixer";
 type LeftWingMode = "speaker" | "sliders";
 
@@ -144,13 +220,14 @@ export function NativeArrangerConsole({
   onTrackVolumeChange,
   onVoiceChange,
   onApplyOts,
+  onChordSelect,
   onToggleSustain,
   onPanic,
   onPrevStyle,
   onNextStyle,
   onPickInstrumentDialog,
   onPickSoundfontDialog,
-  onOpenVelocitySettings,
+  onOpenVelocitySettings: _onOpenVelocitySettings,
   onNoteOn,
   onNoteOff,
 }: NativeArrangerConsoleProps) {
@@ -159,6 +236,7 @@ export function NativeArrangerConsole({
   const [lcdTab, setLcdTab] = useState<LcdTab>("main");
   const [activeOtsIndex, setActiveOtsIndex] = useState<number | null>(null);
   const [dialAngle, setDialAngle] = useState<number>(0);
+  const [handsFreeOpen, setHandsFreeOpen] = useState<boolean>(false);
 
   const savedTrackVolsRef = useRef<number[]>([1, 1, 1, 1, 1, 1, 1, 1]);
 
@@ -171,36 +249,61 @@ export function NativeArrangerConsole({
     : isVelFixed
       ? "fixed"
       : "custom";
-  const velFixedPct = isVelFixed
-    ? Math.max(
-        0,
-        Math.min(
-          MAX_VELOCITY_PERCENT,
-          Math.round((velCurve[0][1] / MAX_VELOCITY_SCALE) * MAX_VELOCITY_PERCENT),
-        ),
-      )
-    : 50;
+  const toVelPct = (y: number) =>
+    Math.max(
+      0,
+      Math.min(MAX_VELOCITY_PERCENT, Math.round((y / MAX_VELOCITY_SCALE) * MAX_VELOCITY_PERCENT)),
+    );
+  const velFixedPct = isVelFixed ? toVelPct(velCurve[0][1]) : 50;
+  const velCustomNodes: [number, number, number] =
+    velMode === "custom" && velCurve.length === 3
+      ? [toVelPct(velCurve[0][1]), toVelPct(velCurve[1][1]), toVelPct(velCurve[2][1])]
+      : [30, 60, 90];
   const [lastFixedPct, setLastFixedPct] = useState<number>(velFixedPct);
+  const [lastCustomNodes, setLastCustomNodes] =
+    useState<[number, number, number]>(velCustomNodes);
 
   const handleInlineVelocityMode = useCallback(
     (nextMode: "default" | "fixed" | "custom") => {
       if (nextMode === "custom") {
-        onOpenVelocitySettings();
+        const nodes = velMode === "custom" ? velCustomNodes : lastCustomNodes;
+        setLastCustomNodes(nodes);
+        onVelocityCurveChange(velocityCurveFor("custom", nodes, lastFixedPct));
         return;
       }
       const pct = nextMode === "fixed" ? (isVelFixed ? velFixedPct : lastFixedPct) : 50;
-      onVelocityCurveChange(velocityCurveFor(nextMode, [50, 50, 50], pct));
+      onVelocityCurveChange(velocityCurveFor(nextMode, lastCustomNodes, pct));
     },
-    [isVelFixed, velFixedPct, lastFixedPct, onOpenVelocitySettings, onVelocityCurveChange],
+    [
+      isVelFixed,
+      velMode,
+      velFixedPct,
+      velCustomNodes,
+      lastFixedPct,
+      lastCustomNodes,
+      onVelocityCurveChange,
+    ],
   );
 
   const handleInlineFixedSlider = useCallback(
     (pct: number) => {
       const clamped = Math.max(0, Math.min(MAX_VELOCITY_PERCENT, Math.round(pct)));
       setLastFixedPct(clamped);
-      onVelocityCurveChange(velocityCurveFor("fixed", [50, 50, 50], clamped));
+      onVelocityCurveChange(velocityCurveFor("fixed", lastCustomNodes, clamped));
     },
-    [onVelocityCurveChange],
+    [lastCustomNodes, onVelocityCurveChange],
+  );
+
+  const handleInlineCustomNode = useCallback(
+    (index: 0 | 1 | 2, pct: number) => {
+      const clamped = Math.max(0, Math.min(MAX_VELOCITY_PERCENT, Math.round(pct)));
+      const base = velMode === "custom" ? velCustomNodes : lastCustomNodes;
+      const next: [number, number, number] = [base[0], base[1], base[2]];
+      next[index] = clamped;
+      setLastCustomNodes(next);
+      onVelocityCurveChange(velocityCurveFor("custom", next, lastFixedPct));
+    },
+    [velMode, velCustomNodes, lastCustomNodes, lastFixedPct, onVelocityCurveChange],
   );
 
   const activeStyle = arranger.styles[arranger.active_style_index] ?? arranger.styles[0] ?? null;
@@ -306,24 +409,49 @@ export function NativeArrangerConsole({
     [dialMode, arranger.bpm, arranger.upper_octave, arranger.transpose, onBpmChange, onVoiceChange],
   );
 
-  const startCumulativeDrag = useCallback(
-    (event: React.PointerEvent, onTotalDelta: (totalDeltaPx: number) => void) => {
+  const startKnobDrag = useCallback(
+    (event: React.PointerEvent, onStepDeltaPx: (deltaPx: number) => void) => {
+      if (event.button !== 0 && event.pointerType === "mouse") return;
       event.preventDefault();
       const target = event.currentTarget as HTMLElement;
-      target.setPointerCapture?.(event.pointerId);
-      const startX = event.clientX;
-      const startY = event.clientY;
+      const pointerId = event.pointerId;
+      try {
+        target.setPointerCapture?.(pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+      const prevCursor = document.body.style.cursor;
+      document.body.style.cursor = "grabbing";
+
+      let lastX = event.clientX;
+      let lastY = event.clientY;
 
       const onMove = (e: PointerEvent) => {
-        const totalDelta = startY - e.clientY + (e.clientX - startX) * 0.65;
-        onTotalDelta(totalDelta);
+        const dx = e.clientX - lastX;
+        const dy = lastY - e.clientY; // up = positive, down = negative
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (dx === 0 && dy === 0) return;
+        // Dominant axis avoids diagonal cancellation (e.g. moving right while drifting slightly down)
+        const deltaPx = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+        onStepDeltaPx(deltaPx);
       };
-      const onUp = () => {
+      const cleanup = () => {
+        document.body.style.cursor = prevCursor;
+        try {
+          if (target.hasPointerCapture?.(pointerId)) {
+            target.releasePointerCapture(pointerId);
+          }
+        } catch {
+          // ignore
+        }
         window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointerup", cleanup);
+        window.removeEventListener("pointercancel", cleanup);
       };
       window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointerup", cleanup);
+      window.addEventListener("pointercancel", cleanup);
     },
     [],
   );
@@ -444,16 +572,14 @@ export function NativeArrangerConsole({
                     onMasterVolumeChange(masterVolumeDb + (e.deltaY < 0 ? 1.5 : -1.5));
                   }}
                   onPointerDown={(e) => {
-                    const startDb = masterVolumeDb;
-                    let lastApplied = startDb;
-                    startCumulativeDrag(e, (totalDelta) => {
-                      const nextDb = Math.max(
-                        -36,
-                        Math.min(6, Math.round((startDb + totalDelta * 0.28) * 2) / 2),
-                      );
-                      if (nextDb !== lastApplied) {
-                        lastApplied = nextDb;
-                        onMasterVolumeChange(nextDb);
+                    let exactDb = masterVolumeDb;
+                    let lastApplied = Math.round(exactDb * 2) / 2;
+                    startKnobDrag(e, (deltaPx) => {
+                      exactDb = Math.max(-36, Math.min(6, exactDb + deltaPx * 0.18));
+                      const quantized = Math.round(exactDb * 2) / 2;
+                      if (quantized !== lastApplied) {
+                        lastApplied = quantized;
+                        onMasterVolumeChange(quantized);
                       }
                     });
                   }}
@@ -892,49 +1018,120 @@ export function NativeArrangerConsole({
                         </button>
                       </div>
 
-                      <div className="skin-lcd-vel-row">
-                        <span className="skin-lcd-label">VEL</span>
-                        <select
-                          aria-label="Modo da curva de velocidade"
-                          className="skin-lcd-select skin-lcd-vel-select"
-                          disabled={!velocitySettingsReady}
-                          value={velMode}
-                          onChange={(e) =>
-                            handleInlineVelocityMode(
-                              e.target.value as "default" | "fixed" | "custom",
-                            )
-                          }
-                        >
-                          <option value="default">Padrão</option>
-                          <option value="fixed">Fixa</option>
-                          <option value="custom">Personalizada</option>
-                        </select>
-                        {velMode === "fixed" && (
-                          <>
-                            <input
-                              type="range"
-                              min={0}
-                              max={MAX_VELOCITY_PERCENT}
-                              step={1}
-                              value={velFixedPct}
-                              aria-label="Velocidade fixa"
-                              className="skin-lcd-vel-slider"
-                              disabled={!velocitySettingsReady}
-                              onChange={(e) => handleInlineFixedSlider(Number(e.target.value))}
-                            />
-                            <span className="skin-lcd-vel-pct">{velFixedPct}%</span>
-                          </>
+                      <div className="skin-lcd-vel-wrap">
+                        <div className="skin-lcd-vel-row">
+                          <span className="skin-lcd-label">VEL</span>
+                          <select
+                            aria-label="Modo da curva de velocidade"
+                            className="skin-lcd-select skin-lcd-vel-select"
+                            disabled={!velocitySettingsReady}
+                            value={velMode}
+                            onChange={(e) =>
+                              handleInlineVelocityMode(
+                                e.target.value as "default" | "fixed" | "custom",
+                              )
+                            }
+                          >
+                            <option value="default">Padrão</option>
+                            <option value="fixed">Fixa</option>
+                            <option value="custom">Personalizada</option>
+                          </select>
+                          {velMode === "default" && (
+                            <span className="skin-lcd-vel-hint">Dinâmica MIDI</span>
+                          )}
+                          {velMode === "fixed" && (
+                            <>
+                              <input
+                                type="range"
+                                min={0}
+                                max={MAX_VELOCITY_PERCENT}
+                                step={1}
+                                value={velFixedPct}
+                                aria-label="Velocidade fixa"
+                                className="skin-lcd-vel-slider"
+                                disabled={!velocitySettingsReady}
+                                onChange={(e) => handleInlineFixedSlider(Number(e.target.value))}
+                              />
+                              <span className="skin-lcd-vel-pct">{velFixedPct}%</span>
+                            </>
+                          )}
+                        </div>
+                        {velMode === "custom" && (
+                          <div className="skin-lcd-vel-custom-grid" aria-label="Curva personalizada">
+                            {(
+                              [
+                                ["Lo", "Lo — toque suave", 0],
+                                ["Mid", "Mid — toque médio", 1],
+                                ["Hi", "Hi — toque forte", 2],
+                              ] as const
+                            ).map(([shortLabel, ariaLabel, idx]) => (
+                              <label key={shortLabel} className="skin-lcd-vel-node">
+                                <span className="skin-lcd-vel-node-head">
+                                  <span>{shortLabel}</span>
+                                  <span>{velCustomNodes[idx]}%</span>
+                                </span>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={MAX_VELOCITY_PERCENT}
+                                  step={1}
+                                  value={velCustomNodes[idx]}
+                                  aria-label={ariaLabel}
+                                  className="skin-lcd-vel-slider"
+                                  disabled={!velocitySettingsReady}
+                                  onChange={(e) =>
+                                    handleInlineCustomNode(idx, Number(e.target.value))
+                                  }
+                                />
+                              </label>
+                            ))}
+                          </div>
                         )}
-                        <button
-                          type="button"
-                          className="skin-lcd-chip"
-                          disabled={!velocitySettingsReady}
-                          onClick={onOpenVelocitySettings}
-                          title="Abrir editor completo da curva de velocidade"
-                        >
-                          Curva
-                        </button>
                       </div>
+
+                      {onChordSelect && (
+                        <div className="skin-lcd-handsfree-wrap">
+                          <button
+                            type="button"
+                            className={`skin-lcd-handsfree-toggle ${handsFreeOpen ? "open" : ""}`}
+                            aria-expanded={handsFreeOpen}
+                            onClick={() => setHandsFreeOpen((prev) => !prev)}
+                          >
+                            <span>{handsFreeOpen ? "▾" : "▸"} Tocar sem as mãos</span>
+                            <span className="skin-lcd-handsfree-chord">
+                              {arranger.detected_chord || "C"}
+                            </span>
+                          </button>
+                          {handsFreeOpen && (
+                            <div className="skin-lcd-handsfree-panel" aria-label="Acordes rápidos">
+                              {QUICK_CHORD_GROUPS.map((group) => (
+                                <div key={group.title} className="skin-lcd-chord-group">
+                                  <span className="skin-lcd-chord-group-lbl">{group.title}</span>
+                                  <div className="skin-lcd-chord-grid">
+                                    {group.chords.map((ch) => {
+                                      const isActive =
+                                        arranger.detected_chord_root === ch.rootPc &&
+                                        arranger.detected_chord_quality.toLowerCase() ===
+                                          ch.quality.toLowerCase();
+                                      return (
+                                        <button
+                                          key={ch.label}
+                                          type="button"
+                                          className={`skin-lcd-chord-btn ${isActive ? "active" : ""}`}
+                                          aria-pressed={isActive}
+                                          onClick={() => onChordSelect(ch.rootPc, ch.quality)}
+                                        >
+                                          {ch.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {arranger.ots_presets && arranger.ots_presets.length > 0 && (
                         <div className="skin-lcd-ots-row">
@@ -1011,14 +1208,6 @@ export function NativeArrangerConsole({
                           onClick={onToggleSustain}
                         >
                           Sustain {sustainOn ? "ON" : "OFF"}
-                        </button>
-                        <button
-                          type="button"
-                          className="skin-lcd-chip"
-                          disabled={!velocitySettingsReady}
-                          onClick={onOpenVelocitySettings}
-                        >
-                          Editor de Curva
                         </button>
                         <button
                           type="button"
@@ -1159,6 +1348,13 @@ export function NativeArrangerConsole({
             <div className="hw-right-main-grid">
               {/* DATA DIAL + EXIT / MENU */}
               <div className="hw-dial-zone">
+                <span className="hw-lbl hw-dial-label">
+                  {dialMode === "tempo"
+                    ? "TEMPO"
+                    : dialMode === "octave"
+                      ? "OCTAVE"
+                      : "TRANSPOSE"}
+                </span>
                 <div
                   className="hw-dial"
                   role="slider"
@@ -1170,29 +1366,30 @@ export function NativeArrangerConsole({
                     stepDial(e.deltaY < 0 ? 1 : -1);
                   }}
                   onPointerDown={(e) => {
-                    const startVal =
+                    const minVal = dialMode === "tempo" ? 40 : dialMode === "octave" ? -2 : -12;
+                    const maxVal = dialMode === "tempo" ? 240 : dialMode === "octave" ? 2 : 12;
+                    const pxPerUnit = dialMode === "tempo" ? 4 : dialMode === "octave" ? 24 : 18;
+                    let exactVal =
                       dialMode === "tempo"
                         ? arranger.bpm
                         : dialMode === "octave"
                           ? arranger.upper_octave
                           : arranger.transpose;
-                    const startAng = dialAngle;
-                    const pxPerStep = dialMode === "tempo" ? 5 : 22;
-                    let lastStep = 0;
+                    let lastApplied = Math.round(exactVal);
 
-                    startCumulativeDrag(e, (totalDelta) => {
-                      const step = Math.round(totalDelta / pxPerStep);
-                      if (step === lastStep) return;
-                      lastStep = step;
-                      setDialAngle(startAng + step * 14);
+                    startKnobDrag(e, (deltaPx) => {
+                      exactVal = Math.max(minVal, Math.min(maxVal, exactVal + deltaPx / pxPerUnit));
+                      const nextInt = Math.round(exactVal);
+                      if (nextInt === lastApplied) return;
+                      const diff = nextInt - lastApplied;
+                      lastApplied = nextInt;
+                      setDialAngle((prev) => prev + diff * 12);
                       if (dialMode === "tempo") {
-                        onBpmChange(Math.max(40, Math.min(240, startVal + step)));
+                        onBpmChange(nextInt);
                       } else if (dialMode === "octave") {
-                        const nextOct = Math.max(-2, Math.min(2, startVal + step));
-                        onVoiceChange("split", null, null, null, null, null, nextOct, null);
+                        onVoiceChange("split", null, null, null, null, null, nextInt, null);
                       } else {
-                        const nextTr = Math.max(-12, Math.min(12, startVal + step));
-                        onVoiceChange("split", null, null, null, null, null, null, nextTr);
+                        onVoiceChange("split", null, null, null, null, null, null, nextInt);
                       }
                     });
                   }}
@@ -1289,8 +1486,8 @@ export function NativeArrangerConsole({
                       aria-label="Setting"
                       disabled={!velocitySettingsReady}
                       className="hw-btn hw-btn-sm"
-                      title="Configurações de Velocity / MIDI"
-                      onClick={onOpenVelocitySettings}
+                      title="Abrir Ajustes no visor"
+                      onClick={() => setLcdTab("voices")}
                     />
                   </div>
                   <div className="hw-ctrl-cell">
