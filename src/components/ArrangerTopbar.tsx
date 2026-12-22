@@ -7,6 +7,7 @@ import {
   FolderOpen,
   Mic,
   Minus,
+  MoreVertical,
   Plus,
   Settings2,
   Volume2,
@@ -151,6 +152,7 @@ export function ArrangerTopbar({
   const webBuffer = telemetry?.web_audio_buffer;
   const observedWebBuffer = telemetry?.buffer_size || 128;
   const [formatFilter, setFormatFilter] = useState<LibraryFormatFilter>("music");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isKontaktMode = appMode === "kontakt";
 
   const packageOptions = useMemo(() => {
@@ -230,9 +232,94 @@ export function ArrangerTopbar({
     Math.round(Math.max(telemetry?.peak_l ?? 0, telemetry?.peak_r ?? 0) * 100),
   );
 
+  const activeStyleLabel =
+    styles[activeStyleIndex]?.name ||
+    packageOptions.find((opt) => opt.value === activePackagePath)?.label ||
+    "Piangutec";
+
   return (
-    <header className="topbar">
-      <div className="topbar-start-group">
+    <header className={`topbar${mobileMenuOpen ? " mobile-drawer-open" : ""}`}>
+      <div className="mobile-topbar-bar">
+        <div className="mobile-topbar-left">
+          <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
+            PT
+          </div>
+          <span className="mobile-topbar-title" title={activeStyleLabel}>
+            {activeStyleLabel}
+          </span>
+        </div>
+        <div className="mobile-topbar-right">
+          {canStepRhythm && (
+            <div className="mobile-topbar-step">
+              <button
+                type="button"
+                className="btn btn-icon-step"
+                aria-label="Ritmo anterior (mobile)"
+                onClick={() => handleStepRhythm(-1)}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-icon-step"
+                aria-label="Próximo ritmo (mobile)"
+                onClick={() => handleStepRhythm(1)}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
+          {onToggleRecording && (
+            <button
+              type="button"
+              className={`meter-pill rec-pill-btn${isRecording ? " recording" : ""}`}
+              disabled={recordingBusy}
+              aria-label={isRecording ? "Parar gravação" : "Iniciar gravação"}
+              onClick={onToggleRecording}
+            >
+              <span className="rec-dot" aria-hidden="true" />
+              <span className="rec-label">
+                {isRecording
+                  ? `${String(Math.floor(recordingElapsedSecs / 60)).padStart(2, "0")}:${String(
+                      Math.floor(recordingElapsedSecs % 60),
+                    ).padStart(2, "0")}`
+                  : "REC"}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn mobile-menu-trigger"
+            aria-label="Abrir menu de opções"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+          >
+            <MoreVertical size={16} />
+          </button>
+        </div>
+      </div>
+
+      {mobileMenuOpen && (
+        <div
+          className="mobile-drawer-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+
+      <div className={`topbar-controls-host${mobileMenuOpen ? " open" : ""}`}>
+        <div className="mobile-drawer-header">
+          <span>Opções — Piangutec</span>
+          <button
+            type="button"
+            className="btn btn-xs mobile-drawer-close"
+            aria-label="Fechar menu"
+            onClick={() => setMobileMenuOpen(false)}
+          >
+            <X size={15} />
+          </button>
+        </div>
+        <div className="topbar-start-group">
         <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
           PT
         </div>
@@ -625,6 +712,7 @@ export function ArrangerTopbar({
             {telemetry?.audio_active && telemetry.buffer_size > 0 && telemetry.sample_rate > 0 ? `${(telemetry.buffer_size / telemetry.sample_rate * 1000).toFixed(1)} ms` : "— ms"}
           </span>
         </div>
+      </div>
       </div>
     </header>
   );

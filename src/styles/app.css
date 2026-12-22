@@ -5222,3 +5222,426 @@ body,
   border-color: rgba(251, 191, 36, 0.75);
   color: #fde68a;
 }
+
+/* =========================================================================
+   Mobile Web Responsive Layout (Desktop > 960px untouched)
+   ========================================================================= */
+.mobile-topbar-bar,
+.mobile-drawer-header,
+.mobile-drawer-backdrop,
+.mobile-kbd-toolbar {
+  display: none;
+}
+
+.topbar-controls-host {
+  display: contents;
+}
+
+.piano-keys-rows {
+  display: contents;
+}
+
+@media (max-width: 960px), (max-height: 540px) and (orientation: landscape) {
+  .studio-shell {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Compact single-row mobile topbar with 3-dots side drawer trigger */
+  .topbar {
+    padding: 4px 8px !important;
+    min-height: 40px;
+    gap: 0 !important;
+    flex-wrap: nowrap !important;
+    position: relative;
+    z-index: 40;
+  }
+
+  .mobile-topbar-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .mobile-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .mobile-topbar-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #e2e8f0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mobile-topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .mobile-topbar-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .mobile-menu-trigger {
+    width: 30px;
+    height: 28px;
+    padding: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mobile-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.65);
+    backdrop-filter: blur(3px);
+    z-index: 1490;
+  }
+
+  .topbar-controls-host {
+    display: flex !important;
+    flex-direction: column;
+    gap: 10px;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(320px, 88vw);
+    background: #0f172a;
+    border-left: 1px solid rgba(148, 163, 184, 0.25);
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.6);
+    padding: 12px;
+    overflow-y: auto;
+    z-index: 1500;
+    transform: translateX(105%);
+    transition: transform 180ms ease;
+    pointer-events: none;
+  }
+
+  .topbar-controls-host.open {
+    transform: translateX(0);
+    pointer-events: auto;
+  }
+
+  .mobile-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    font-size: 13px;
+    font-weight: 700;
+    color: #e2e8f0;
+  }
+
+  .topbar-controls-host .topbar-start-group,
+  .topbar-controls-host .topbar-center-group,
+  .topbar-controls-host .telemetry-strip {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    width: 100% !important;
+    gap: 8px !important;
+    margin: 0 !important;
+  }
+
+  .topbar-controls-host .brand-badge {
+    display: none;
+  }
+
+  .topbar-controls-host .searchable-select-wrap,
+  .topbar-controls-host .format-filter-group,
+  .topbar-controls-host .mode-switch-group,
+  .topbar-controls-host .rhythm-step-group,
+  .topbar-controls-host .meter-pill {
+    width: 100% !important;
+    max-width: none !important;
+    justify-content: space-between;
+  }
+
+  .topbar-controls-host .tools-menu {
+    width: 100%;
+  }
+
+  .topbar-controls-host .tools-menu > summary {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .topbar-controls-host .tools-menu-content {
+    position: static !important;
+    margin-top: 6px;
+    width: 100% !important;
+    box-sizing: border-box;
+  }
+
+  /* Full-width clean LCD chassis on mobile (hide decorative wings & crowded side panels) */
+  .arranger-workspace,
+  .hw-console-root {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .hw-upper-chassis {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    height: auto !important;
+    grid-template-columns: 1fr !important;
+    padding: 4px 6px !important;
+  }
+
+  .hw-wing,
+  .hw-col-left,
+  .hw-col-right,
+  .hw-joystick-well {
+    display: none !important;
+  }
+
+  .hw-center-chassis {
+    grid-template-columns: 1fr !important;
+    padding: 0 !important;
+    gap: 0 !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    width: 100% !important;
+  }
+
+  .hw-col-center {
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    gap: 2px !important;
+  }
+
+  .hw-yamaha-brand {
+    padding: 1px 0 !important;
+  }
+
+  .hw-yamaha-brand span {
+    font-size: 13px !important;
+    letter-spacing: 3px !important;
+  }
+
+  .hw-lcd-bezel {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    padding: 3px !important;
+  }
+
+  .skin-lcd {
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    font-size: 12px !important;
+  }
+
+  .skin-lcd-handsfree-panel {
+    max-height: none !important;
+    overflow-y: visible !important;
+    gap: 5px;
+  }
+
+  .skin-lcd-chord-btn {
+    min-width: 36px;
+    height: 28px;
+    font-size: 11px;
+    padding: 0 7px;
+  }
+
+  .hw-col-center .hw-below-lcd {
+    display: none !important;
+  }
+
+  /* Clean horizontally scrollable Style Control bar (no overlapping labels) */
+  .hw-style-strip {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 54px;
+    grid-template-columns: 1fr !important;
+    padding: 4px 6px !important;
+    gap: 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .hw-style-strip-inner {
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    width: max-content !important;
+    min-width: 100%;
+  }
+
+  .hw-sc-col,
+  .hw-sc-section,
+  .hw-sc-group {
+    flex-shrink: 0 !important;
+  }
+
+  .hw-sc-section-title span,
+  .hw-lbl {
+    font-size: 9px !important;
+    letter-spacing: 0.4px !important;
+  }
+
+  .hw-sc-btn {
+    min-width: 34px !important;
+    height: 28px !important;
+  }
+
+  /* Responsive touch keyboard with mode toolbar */
+  .hw-keyboard-bed {
+    flex: 0 0 auto !important;
+    height: 220px !important;
+    min-height: 165px;
+    padding: 0 !important;
+  }
+
+  .piano-keys-scroll.piano-keys-mobile {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+  }
+
+  .mobile-kbd-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 6px;
+    background: #141923;
+    border-top: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+    flex-shrink: 0;
+  }
+
+  .mobile-kbd-modes,
+  .mobile-kbd-oct {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mobile-kbd-btn {
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: #cbd5e1;
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mobile-kbd-btn.active {
+    background: rgba(59, 130, 246, 0.28);
+    border-color: rgba(96, 165, 250, 0.8);
+    color: #f8fafc;
+  }
+
+  .piano-keys-rows {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .piano-keys-rows.is-dual {
+    gap: 3px;
+    overflow-x: hidden !important;
+  }
+
+  .piano-keys-mobile .piano-keys-track {
+    flex: 1 1 0 !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    touch-action: none;
+  }
+
+  .piano-keys-mobile .white-key {
+    padding-bottom: 3px !important;
+  }
+
+  .piano-keys-mobile .key-shortcut-hint {
+    display: none !important;
+  }
+
+  .piano-keys-mobile .key-note-letter {
+    font-size: 9px !important;
+  }
+
+  .keyboard-dock.keyboard-dock-compact {
+    padding: 2px 6px !important;
+    min-height: 18px !important;
+  }
+
+  .app-build-version {
+    font-size: 9.5px !important;
+  }
+}
+
+/* Landscape mobile: guarantee keyboard stays visible with zero clipping */
+@media (max-height: 540px) and (orientation: landscape) {
+  .topbar {
+    min-height: 32px !important;
+    padding: 2px 8px !important;
+  }
+
+  .hw-yamaha-brand {
+    display: none !important;
+  }
+
+  .hw-upper-chassis {
+    flex: 1 1 0 !important;
+    min-height: 76px !important;
+    padding: 2px 6px !important;
+  }
+
+  .hw-style-strip {
+    min-height: 40px !important;
+    padding: 2px 6px !important;
+  }
+
+  .hw-sc-btn {
+    min-width: 30px !important;
+    height: 22px !important;
+  }
+
+  .hw-keyboard-bed {
+    flex: 0 0 46% !important;
+    height: auto !important;
+    min-height: 118px !important;
+  }
+
+  .keyboard-dock.keyboard-dock-compact {
+    display: none !important;
+  }
+}

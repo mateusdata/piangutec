@@ -77,6 +77,58 @@ function noteLabel(midi: number): string {
   return `${NOTE_NAMES[midi % 12]}${octave}`;
 }
 
+export type MobileKeyboardMode = "half" | "dual" | "full";
+
+interface KeyRowLayout {
+  whiteKeys: number[];
+  blackKeys: { midi: number; leftPct: number }[];
+  splitDividerLeftPct: number | null;
+  firstUpperWhite: number;
+}
+
+function buildKeyRowLayout(
+  rangeMin: number,
+  rangeMax: number,
+  splitKey: number,
+  splitEnabled: boolean,
+): KeyRowLayout {
+  const whites: number[] = [];
+  const blacks: { midi: number; leftPct: number }[] = [];
+  for (let m = rangeMin; m <= rangeMax; m++) {
+    if (!BLACK_SEMITONES.has(m % 12)) {
+      whites.push(m);
+    }
+  }
+  const totalWhites = whites.length;
+  let whiteIdx = 0;
+  for (let m = rangeMin; m <= rangeMax; m++) {
+    if (!BLACK_SEMITONES.has(m % 12)) {
+      whiteIdx++;
+    } else {
+      const offsetUnits = BLACK_OFFSET_FACTOR[m % 12] ?? 0;
+      const leftPct = ((whiteIdx + offsetUnits) / totalWhites) * 100;
+      blacks.push({ midi: m, leftPct });
+    }
+  }
+  const upperWhitesStart = whites.findIndex((m) => m > splitKey);
+  const hasSplitInRow =
+    splitEnabled && rangeMin <= splitKey && splitKey < rangeMax && upperWhitesStart > 0;
+  const splitPct = hasSplitInRow ? (upperWhitesStart / totalWhites) * 100 : null;
+  const upperWhiteMidi = hasSplitInRow ? whites[upperWhitesStart] : -1;
+  return {
+    whiteKeys: whites,
+    blackKeys: blacks,
+    splitDividerLeftPct: splitPct,
+    firstUpperWhite: upperWhiteMidi,
+  };
+}
+
+function detectMobileWebViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  if ("__TAURI_INTERNALS__" in window) return false;
+  return window.innerWidth <= 960 || window.innerHeight <= 540;
+}
+
 export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   activeNotes,
   extendedRange,
@@ -87,6 +139,21 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   onNoteOff,
 }) => {
   const [pressedLocal, setPressedLocal] = useState<Set<number>>(new Set());
+  const [isMobileWeb, setIsMobileWeb] = useState<boolean>(detectMobileWebViewport);
+  const [mobileMode, setMobileMode] = useState<MobileKeyboardMode>("dual");
+  const [mobileOctaveShift, setMobileOctaveShift] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || "__TAURI_INTERNALS__" in window) return;
+    const onResize = () => setIsMobileWeb(detectMobileWebViewport());
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, []);
+
   const activeSet = useMemo(() => {
     const merged = new Set(activeNotes);
     pressedLocal.forEach((n) => merged.add(n));
@@ -97,36 +164,26 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   const minNote = extendedRange ? 12 : 36;
   const maxNote = extendedRange ? 116 : 96;
 
-  const { whiteKeys, blackKeys, splitDividerLeftPct, firstUpperWhite } = useMemo(() => {
-    const whites: number[] = [];
-    const blacks: { midi: number; leftPct: number }[] = [];
-    for (let m = minNote; m <= maxNote; m++) {
-      if (!BLACK_SEMITONES.has(m % 12)) {
-        whites.push(m);
-      }
+  const keyRows = useMemo<KeyRowLayout[]>(() => {
+    if (!isMobileWeb || mobileMode === "full") {
+      return [buildKeyRowLayout(minNote, maxNote, splitKey, splitEnabled)];
     }
-    const totalWhites = whites.length;
-    let whiteIdx = 0;
-    for (let m = minNote; m <= maxNote; m++) {
-      if (!BLACK_SEMITONES.has(m % 12)) {
-        whiteIdx++;
-      } else {
-        const offsetUnits = BLACK_OFFSET_FACTOR[m % 12] ?? 0;
-        const leftPct = ((whiteIdx + offsetUnits) / totalWhites) * 100;
-        blacks.push({ midi: m, leftPct });
-      }
+    if (mobileMode === "dual") {
+      // Upper row: C4 (60) .. C6 (84), Lower row: C2 (36) .. B3 (59)
+      const shift = Math.max(-1, Math.min(1, mobileOctaveShift)) * 12;
+      const upperMin = Math.max(24, Math.min(72, 60 + shift));
+      const upperMax = Math.min(96, upperMin + 24);
+      const lowerMin = Math.max(24, upperMin - 24);
+      const lowerMax = upperMin - 1;
+      return [
+        buildKeyRowLayout(upperMin, upperMax, splitKey, splitEnabled),
+        buildKeyRowLayout(lowerMin, lowerMax, splitKey, splitEnabled),
+      ];
     }
-    const upperWhitesStart = whites.findIndex((m) => m > splitKey);
-    const dividerWhites = upperWhitesStart >= 0 ? upperWhitesStart : whites.length;
-    const splitPct = (dividerWhites / totalWhites) * 100;
-    const upperWhiteMidi = upperWhitesStart >= 0 ? whites[upperWhitesStart] : -1;
-    return {
-      whiteKeys: whites,
-      blackKeys: blacks,
-      splitDividerLeftPct: splitPct,
-      firstUpperWhite: upperWhiteMidi,
-    };
-  }, [minNote, maxNote, splitKey]);
+    // "half" mode: comfortable 2-octave range (C3..C5 by default, shiftable)
+    const start = Math.max(36, Math.min(72, 48 + mobileOctaveShift * 12));
+    return [buildKeyRowLayout(start, start + 24, splitKey, splitEnabled)];
+  }, [isMobileWeb, mobileMode, mobileOctaveShift, minNote, maxNote, splitKey, splitEnabled]);
 
   const triggerDown = useCallback(
     (midi: number, velocity: number) => {
@@ -259,75 +316,155 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     return Math.round(28 + relY * 96);
   };
 
+  const renderKeyRow = (row: KeyRowLayout, rowIdx: number) => (
+    <div
+      key={rowIdx}
+      className={`piano-keys-track${isMobileWeb && mobileMode === "dual" ? " piano-keys-track-dual" : ""}`}
+      style={
+        skinMode && !(isMobileWeb && mobileMode === "full")
+          ? undefined
+          : { minWidth: `${row.whiteKeys.length * (isMobileWeb ? 26 : 34)}px` }
+      }
+    >
+      {row.whiteKeys.map((midi) => {
+        const isC = midi % 12 === 0;
+        const letter = NOTE_NAMES[midi % 12];
+        const displayOctave = Math.floor(midi / 12); // Piangutec numbers C2 as 3..C7 as 8
+        const octClass = `key-oct-${Math.min(8, Math.max(1, displayOctave))}`;
+        const shortcutHint = KEY_HINT_BY_MIDI[midi];
+        const isActive = activeSet.has(midi);
+        const isLeftSplit = splitEnabled && midi <= splitKey;
+        const isSplitEdge = splitEnabled && midi === row.firstUpperWhite;
+        return (
+          <div
+            key={midi}
+            role="button"
+            aria-label={`Key ${noteLabel(midi)}`}
+            className={`white-key ${isActive ? "active" : ""} ${
+              isLeftSplit ? "split-chord-zone" : ""
+            } ${isSplitEdge ? "split-point-edge" : ""}`}
+            onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
+            onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
+            onMouseUp={() => handleKeyMouseUp(midi)}
+            onMouseLeave={() => handleKeyMouseLeave(midi)}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              triggerDown(midi, 96);
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              triggerUp(midi);
+            }}
+            onTouchCancel={() => triggerUp(midi)}
+          >
+            {shortcutHint && <span className="key-shortcut-hint">{shortcutHint}</span>}
+            {isC && <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>}
+            <span className={`key-note-letter ${octClass}`}>{letter}</span>
+          </div>
+        );
+      })}
+
+      {row.splitDividerLeftPct !== null && (
+        <div
+          data-testid="split-divider-line"
+          className="split-divider-line"
+          style={{ left: `${row.splitDividerLeftPct}%` }}
+          title={`Split Divider (${noteLabel(splitKey)})`}
+        />
+      )}
+
+      {row.blackKeys.map(({ midi, leftPct }) => {
+        const isActive = activeSet.has(midi);
+        const isLeftSplit = splitEnabled && midi <= splitKey;
+        return (
+          <div
+            key={midi}
+            role="button"
+            aria-label={`Key ${noteLabel(midi)}`}
+            className={`black-key ${isActive ? "active" : ""} ${
+              isLeftSplit ? "split-chord-zone" : ""
+            }`}
+            style={{
+              left: `${leftPct}%`,
+              width: `calc((100% / ${row.whiteKeys.length}) * 0.64)`,
+            }}
+            onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
+            onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
+            onMouseUp={() => handleKeyMouseUp(midi)}
+            onMouseLeave={() => handleKeyMouseLeave(midi)}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              triggerDown(midi, 96);
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              triggerUp(midi);
+            }}
+            onTouchCancel={() => triggerUp(midi)}
+          />
+        );
+      })}
+    </div>
+  );
+
   return (
     <div
-      className={`piano-keys-scroll ${skinMode ? "piano-keys-music-studio" : ""}`}
+      className={`piano-keys-scroll ${skinMode ? "piano-keys-music-studio" : ""}${
+        isMobileWeb ? ` piano-keys-mobile piano-keys-mobile-${mobileMode}` : ""
+      }`}
       data-testid="virtual-keyboard"
     >
-      <div
-        className="piano-keys-track"
-        style={skinMode ? undefined : { minWidth: `${whiteKeys.length * 34}px` }}
-      >
-        {whiteKeys.map((midi) => {
-          const isC = midi % 12 === 0;
-          const letter = NOTE_NAMES[midi % 12];
-          const displayOctave = Math.floor(midi / 12); // Piangutec numbers C2 as 3..C7 as 8
-          const octClass = `key-oct-${Math.min(8, Math.max(1, displayOctave))}`;
-          const shortcutHint = KEY_HINT_BY_MIDI[midi];
-          const isActive = activeSet.has(midi);
-          const isLeftSplit = splitEnabled && midi <= splitKey;
-          const isSplitEdge = splitEnabled && midi === firstUpperWhite;
-          return (
-            <div
-              key={midi}
-              role="button"
-              aria-label={`Key ${noteLabel(midi)}`}
-              className={`white-key ${isActive ? "active" : ""} ${
-                isLeftSplit ? "split-chord-zone" : ""
-              } ${isSplitEdge ? "split-point-edge" : ""}`}
-              onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
-              onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
-              onMouseUp={() => handleKeyMouseUp(midi)}
-              onMouseLeave={() => handleKeyMouseLeave(midi)}
+      {isMobileWeb && (
+        <div className="mobile-kbd-toolbar" role="group" aria-label="Modo do teclado móvel">
+          <div className="mobile-kbd-modes">
+            <button
+              type="button"
+              className={`mobile-kbd-btn${mobileMode === "dual" ? " active" : ""}`}
+              onClick={() => setMobileMode("dual")}
             >
-              {shortcutHint && <span className="key-shortcut-hint">{shortcutHint}</span>}
-              {isC && <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>}
-              <span className={`key-note-letter ${octClass}`}>{letter}</span>
+              2 Linhas
+            </button>
+            <button
+              type="button"
+              className={`mobile-kbd-btn${mobileMode === "half" ? " active" : ""}`}
+              onClick={() => setMobileMode("half")}
+            >
+              Metade
+            </button>
+            <button
+              type="button"
+              className={`mobile-kbd-btn${mobileMode === "full" ? " active" : ""}`}
+              onClick={() => setMobileMode("full")}
+            >
+              Completo
+            </button>
+          </div>
+          {mobileMode !== "full" && (
+            <div className="mobile-kbd-oct">
+              <button
+                type="button"
+                className="mobile-kbd-btn"
+                aria-label="Oitava anterior"
+                onClick={() => setMobileOctaveShift((prev) => Math.max(-1, prev - 1))}
+              >
+                −8ª
+              </button>
+              <button
+                type="button"
+                className="mobile-kbd-btn"
+                aria-label="Oitava seguinte"
+                onClick={() => setMobileOctaveShift((prev) => Math.min(1, prev + 1))}
+              >
+                +8ª
+              </button>
             </div>
-          );
-        })}
-
-        {splitEnabled && (
-          <div
-            data-testid="split-divider-line"
-            className="split-divider-line"
-            style={{ left: `${splitDividerLeftPct}%` }}
-            title={`Split Divider (${noteLabel(splitKey)})`}
-          />
-        )}
-
-        {blackKeys.map(({ midi, leftPct }) => {
-          const isActive = activeSet.has(midi);
-          const isLeftSplit = splitEnabled && midi <= splitKey;
-          return (
-            <div
-              key={midi}
-              role="button"
-              aria-label={`Key ${noteLabel(midi)}`}
-              className={`black-key ${isActive ? "active" : ""} ${
-                isLeftSplit ? "split-chord-zone" : ""
-              }`}
-              style={{
-                left: `${leftPct}%`,
-                width: `calc((100% / ${whiteKeys.length}) * 0.64)`,
-              }}
-              onMouseDown={(e) => handleKeyMouseDown(e, midi, computeVelocity(e))}
-              onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
-              onMouseUp={() => handleKeyMouseUp(midi)}
-              onMouseLeave={() => handleKeyMouseLeave(midi)}
-            />
-          );
-        })}
+          )}
+        </div>
+      )}
+      <div className={`piano-keys-rows${keyRows.length > 1 ? " is-dual" : ""}`}>
+        {keyRows.map((row, idx) => renderKeyRow(row, idx))}
       </div>
     </div>
   );

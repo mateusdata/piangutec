@@ -236,7 +236,11 @@ export function NativeArrangerConsole({
   const [lcdTab, setLcdTab] = useState<LcdTab>("main");
   const [activeOtsIndex, setActiveOtsIndex] = useState<number | null>(null);
   const [dialAngle, setDialAngle] = useState<number>(0);
-  const [handsFreeOpen, setHandsFreeOpen] = useState<boolean>(false);
+  const [handsFreeOpen, setHandsFreeOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    if ("__TAURI_INTERNALS__" in window) return false;
+    return window.innerWidth <= 960 || window.innerHeight <= 540;
+  });
 
   const savedTrackVolsRef = useRef<number[]>([1, 1, 1, 1, 1, 1, 1, 1]);
 
