@@ -483,4 +483,27 @@ export const engineClient = {
       return invoke<void>("open_recording_file", { path });
     }
   },
+
+  async importPackageBytes(fileName: string, bytes: Uint8Array): Promise<MusicPackageSummary> {
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary>("import_package_bytes", bytes, {
+        headers: { "x-file-name": encodeURIComponent(fileName) },
+      });
+    }
+    throw new Error("importPackageBytes só é usado no app nativo.");
+  },
+
+  async loadLastImportedMusic(): Promise<MusicPackageSummary | null> {
+    if (this.isTauri()) {
+      return invoke<MusicPackageSummary | null>("load_last_imported_music");
+    }
+    return null;
+  },
+
+  async listImportedPackages(): Promise<MusicPackageEntry[]> {
+    if (this.isTauri()) {
+      return invoke<MusicPackageEntry[]>("list_imported_packages");
+    }
+    return [];
+  },
 };

@@ -3,7 +3,12 @@ use crate::contracts::{
     EngineParams, EngineSnapshot, EngineTelemetry, MidiConfig, MidiPortInfo, MidiTransportState,
     PresetData,
 };
+#[cfg(not(target_os = "android"))]
 use crate::midi::list_midi_input_ports;
+#[cfg(target_os = "android")]
+fn list_midi_input_ports() -> Vec<MidiPortInfo> {
+    Vec::new()
+}
 use crate::music_studio::{
     MusicPackageEntry, MusicPackageSummary, USER_DOCUMENTS_INSTRUMENTS_DIR,
     USER_DOCUMENTS_KEYBOARD_DIR, USER_DOCUMENTS_RHYTHMS_DIR,
@@ -717,17 +722,32 @@ pub async fn restore_style_duplicates(manifest_path: String) -> Result<CleanupRe
 
 #[tauri::command]
 pub fn show_main_window(window: tauri::WebviewWindow) {
-    let _ = window.show();
-    let _ = window.maximize();
-    let _ = window.set_focus();
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = window.show();
+        let _ = window.maximize();
+        let _ = window.set_focus();
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+    }
 }
 
 #[tauri::command]
 pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
-    let current = window.is_fullscreen().map_err(|e| e.to_string())?;
-    let next = !current;
-    window.set_fullscreen(next).map_err(|e| e.to_string())?;
-    Ok(next)
+    #[cfg(not(target_os = "android"))]
+    {
+        let current = window.is_fullscreen().map_err(|e| e.to_string())?;
+        let next = !current;
+        window.set_fullscreen(next).map_err(|e| e.to_string())?;
+        Ok(next)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+        Ok(false)
+    }
 }
 
 #[tauri::command]
@@ -927,4 +947,172 @@ pub fn reveal_recording_in_folder(path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn open_recording_file(path: String) -> Result<(), String> {
     crate::audio::recorder::open_with_default_app(Path::new(&path))
+}
+
+#[tauri::command]
+pub async fn import_package_bytes(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<MusicPackageSummary, String> {
+    let raw_bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(data) => data.clone(),
+        tauri::ipc::InvokeBody::Json(_) => {
+            return Err("Envio binário esperado para importar .Music.".to_string());
+        }
+    };
+    let header_name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("import.Music");
+    let decoded_name = percent_decode_header(header_name);
+    let safe_name = Path::new(&decoded_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("import.Music")
+        .to_string();
+    if !safe_name.to_ascii_lowercase().ends_with(".music") {
+        return Err("No Android, importe apenas arquivos .Music por enquanto.".to_string());
+    }
+
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("piangutec"));
+    let imports_dir = base_dir.join("imports");
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&imports_dir)
+            .map_err(|e| format!("Falha ao criar pasta de importação: {e}"))?;
+        // Replace any previously saved .Music so only the latest imported pack persists across restarts.
+        if let Ok(entries) = std::fs::read_dir(&imports_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("music"))
+                        .unwrap_or(false)
+                {
+                    let _ = std::fs::remove_file(p);
+                }
+            }
+        }
+        let dest = imports_dir.join(&safe_name);
+        std::fs::write(&dest, &raw_bytes)
+            .map_err(|e| format!("Falha ao salvar arquivo importado: {e}"))?;
+        engine.load_music_package(&dest)
+    })
+    .await
+    .map_err(|e| format!("Falha na importação: {e}"))?
+}
+
+#[tauri::command]
+pub async fn load_last_imported_music(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<Option<MusicPackageSummary>, String> {
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("piangutec"));
+    let imports_dir = base_dir.join("imports");
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(read_dir) = std::fs::read_dir(&imports_dir) else {
+            return Ok(None);
+        };
+        let mut latest: Option<(std::time::SystemTime, PathBuf)> = None;
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let is_music = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("music"))
+                .unwrap_or(false);
+            if !is_music {
+                continue;
+            }
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            if latest.as_ref().map(|(t, _)| modified > *t).unwrap_or(true) {
+                latest = Some((modified, path));
+            }
+        }
+        if let Some((_, path)) = latest {
+            engine.load_music_package(&path).map(Some)
+        } else {
+            Ok(None)
+        }
+    })
+    .await
+    .map_err(|e| format!("Falha ao restaurar último ritmo: {e}"))?
+}
+
+fn percent_decode_header(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tauri::command]
+pub async fn list_imported_packages(app: tauri::AppHandle) -> Vec<MusicPackageEntry> {
+    let base_dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("piangutec"));
+    let imports_dir = base_dir.join("imports");
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(read_dir) = std::fs::read_dir(&imports_dir) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for entry in read_dir.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !name.to_ascii_lowercase().ends_with(".music") {
+                continue;
+            }
+            let size_mb = entry
+                .metadata()
+                .map(|m| (m.len() as f32) / (1024.0 * 1024.0))
+                .unwrap_or(0.0);
+            out.push(MusicPackageEntry {
+                file_name: name.to_string(),
+                file_path: path.to_string_lossy().to_string(),
+                size_mb,
+                version: String::new(),
+                format: "music".to_string(),
+            });
+        }
+        out.sort_by(|a, b| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()));
+        out
+    })
+    .await
+    .unwrap_or_default()
 }

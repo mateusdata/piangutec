@@ -9,11 +9,33 @@ use crate::contracts::{
 };
 use crate::effects::EffectsChain;
 use crate::instruments::build_factory_instruments;
+#[cfg(not(target_os = "android"))]
 use crate::midi::{
     apply_transpose_and_range, apply_velocity_curve_with_gain,
     compute_microtonal_channel_offset, connect_midi_port, evaluate_cc_mapping,
     generate_demo_midi_sequence, list_midi_input_ports, MidiConnectionHandle, MidiEngineEvent,
 };
+#[cfg(target_os = "android")]
+use crate::midi::{
+    apply_transpose_and_range, apply_velocity_curve_with_gain,
+    compute_microtonal_channel_offset, evaluate_cc_mapping, generate_demo_midi_sequence,
+    MidiEngineEvent,
+};
+#[cfg(target_os = "android")]
+struct MidiConnectionHandle {
+    pub port_name: String,
+}
+#[cfg(target_os = "android")]
+fn list_midi_input_ports() -> Vec<crate::contracts::MidiPortInfo> {
+    Vec::new()
+}
+#[cfg(target_os = "android")]
+fn connect_midi_port(
+    _port_name: &str,
+    _tx: Sender<MidiEngineEvent>,
+) -> Result<MidiConnectionHandle, String> {
+    Err("MIDI USB nativo ainda não habilitado no Android.".to_string())
+}
 use crate::music_studio::{
     build_sty_package, list_all_music_packages, parse_instrument_file, parse_music_file,
     rebuild_package_with_soundfont, LoadedInstrument, LoadedMusicPackage, MusicPackageEntry,
@@ -1290,7 +1312,9 @@ impl AudioEngineManager {
         runtime_slot: Arc<Mutex<Option<AudioDspRuntime>>>,
         allow_asio_default_fallback: bool,
     ) -> Result<Stream, String> {
-        let sr = default_cfg.sample_rate().0;
+        #[cfg(target_os = "android")]
+        let _ = allow_asio_default_fallback;
+        let default_sr = default_cfg.sample_rate().0;
         {
             let mut telemetry = shared.telemetry.write();
             telemetry.buffer_size = 0;
@@ -1305,17 +1329,40 @@ impl AudioEngineManager {
             cpal::SupportedBufferSize::Range { min, max } => Some((*min, *max)),
             cpal::SupportedBufferSize::Unknown => None,
         };
-        let mut modes: Vec<_> = fixed_buffer_candidates(target_buffer_frames, range)
-            .into_iter().map(cpal::BufferSize::Fixed).collect();
-        if allow_asio_default_fallback {
-            modes.push(cpal::BufferSize::Default);
+        let mut attempts: Vec<(u32, cpal::BufferSize)> = Vec::new();
+        #[cfg(target_os = "android")]
+        {
+            // Android AudioFlinger fast-track hardware mixer runs at 48 kHz; requesting 44.1 kHz
+            // forces software resampling with ~58 ms latency. Try 48 kHz low-latency bursts first!
+            let sr_candidates: Vec<u32> = if default_sr == 48_000 {
+                vec![48_000]
+            } else {
+                vec![48_000, default_sr]
+            };
+            for &cand_sr in &sr_candidates {
+                for cand_buf in [192_u32, 240, 256, 384, 480, 512] {
+                    if range.map(|(min, max)| cand_buf >= min && cand_buf <= max).unwrap_or(true) {
+                        attempts.push((cand_sr, cpal::BufferSize::Fixed(cand_buf)));
+                    }
+                }
+                attempts.push((cand_sr, cpal::BufferSize::Default));
+            }
         }
-        if modes.is_empty() {
+        #[cfg(not(target_os = "android"))]
+        {
+            for frames in fixed_buffer_candidates(target_buffer_frames, range) {
+                attempts.push((default_sr, cpal::BufferSize::Fixed(frames)));
+            }
+            if allow_asio_default_fallback {
+                attempts.push((default_sr, cpal::BufferSize::Default));
+            }
+        }
+        if attempts.is_empty() {
             return Err(format!("Buffer estrito {target_buffer_frames} frames fora da faixa do dispositivo {range:?}. Sem arredondamento ou alternativa."));
         }
-        let telemetry_interval_frames = (sr as usize / 25).max(512);
         let mut failures = Vec::new();
-        for buf_mode in modes {
+        for (sr, buf_mode) in attempts {
+            let telemetry_interval_frames = (sr as usize / 25).max(512);
             let Some(rt) = runtime_slot.lock().take() else {
                 return Err("Audio DSP runtime unavailable".to_string());
             };
@@ -1463,7 +1510,15 @@ impl AudioEngineManager {
                 }
                 let mut t = shared.telemetry.write();
                 t.sample_rate = sr;
-                t.audio_backend = format!("PipeWire/ALSA ({})", dev_name);
+                #[cfg(target_os = "android")]
+                {
+                    t.audio_backend = format!("Android Oboe ({})", dev_name);
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    t.audio_backend = format!("PipeWire/ALSA ({})", dev_name);
+                }
+                t.audio_active = true;
                 t.audio_error = None;
                 return Ok(stream);
             } else if let Err(error) = attempt {

@@ -19,6 +19,7 @@ pub fn run() {
             app.state::<Arc<AudioEngineManager>>()
                 .inner()
                 .initialize_background();
+            #[cfg(not(target_os = "android"))]
             if let Some(win) = app.get_webview_window("main") {
                 if let Some(icon) = app.default_window_icon().cloned() {
                     let _ = win.set_icon(icon);
@@ -100,6 +101,9 @@ pub fn run() {
             commands::get_audio_recording_status,
             commands::reveal_recording_in_folder,
             commands::open_recording_file,
+            commands::import_package_bytes,
+            commands::load_last_imported_music,
+            commands::list_imported_packages,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Piangutec application");

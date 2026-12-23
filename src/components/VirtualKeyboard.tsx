@@ -6,6 +6,9 @@ interface VirtualKeyboardProps {
   splitKey?: number;
   splitEnabled?: boolean;
   skinMode?: boolean;
+  forceMobileMode?: boolean;
+  oneHandChord?: boolean;
+  onToggleOneHandChord?: () => void;
   onNoteOn: (note: number, velocity: number) => void;
   onNoteOff: (note: number) => void;
 }
@@ -135,17 +138,23 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   splitKey = 54,
   splitEnabled = false,
   skinMode = false,
+  forceMobileMode = false,
+  oneHandChord = false,
+  onToggleOneHandChord,
   onNoteOn,
   onNoteOff,
 }) => {
   const [pressedLocal, setPressedLocal] = useState<Set<number>>(new Set());
-  const [isMobileWeb, setIsMobileWeb] = useState<boolean>(detectMobileWebViewport);
-  const [mobileMode, setMobileMode] = useState<MobileKeyboardMode>("dual");
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(
+    () => forceMobileMode || detectMobileWebViewport(),
+  );
+  const isMobileWeb = forceMobileMode || isMobileViewport;
+  const [mobileMode, setMobileMode] = useState<MobileKeyboardMode>("half");
   const [mobileOctaveShift, setMobileOctaveShift] = useState<number>(0);
 
   useEffect(() => {
-    if (typeof window === "undefined" || "__TAURI_INTERNALS__" in window) return;
-    const onResize = () => setIsMobileWeb(detectMobileWebViewport());
+    if (forceMobileMode || typeof window === "undefined" || "__TAURI_INTERNALS__" in window) return;
+    const onResize = () => setIsMobileViewport(detectMobileWebViewport());
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
     return () => {
@@ -180,33 +189,35 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         buildKeyRowLayout(lowerMin, lowerMax, splitKey, splitEnabled),
       ];
     }
-    // "half" mode: comfortable 2-octave range (C3..C5 by default, shiftable)
-    const start = Math.max(36, Math.min(72, 48 + mobileOctaveShift * 12));
-    return [buildKeyRowLayout(start, start + 24, splitKey, splitEnabled)];
+    // "half" (Solo) mode: hides everything at/below the red split line and shows pure solo keys forward
+    const soloBase = Math.max(48, Math.min(72, 60 + mobileOctaveShift * 12));
+    const soloMax = Math.min(96, soloBase + 31); // ~2.5 octaves (19 white keys) pure solo range
+    return [buildKeyRowLayout(soloBase, soloMax, splitKey, false)];
   }, [isMobileWeb, mobileMode, mobileOctaveShift, minNote, maxNote, splitKey, splitEnabled]);
 
   const triggerDown = useCallback(
     (midi: number, velocity: number) => {
+      // Fire native audio immediately BEFORE React schedules a visual re-render
+      onNoteOn(midi, velocity);
       setPressedLocal((prev) => {
         if (prev.has(midi)) return prev;
         const next = new Set(prev);
         next.add(midi);
         return next;
       });
-      onNoteOn(midi, velocity);
     },
     [onNoteOn],
   );
 
   const triggerUp = useCallback(
     (midi: number) => {
+      onNoteOff(midi);
       setPressedLocal((prev) => {
         if (!prev.has(midi)) return prev;
         const next = new Set(prev);
         next.delete(midi);
         return next;
       });
-      onNoteOff(midi);
     },
     [onNoteOff],
   );
@@ -310,6 +321,124 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     };
   }, [triggerDown, triggerUp]);
 
+  // Fast zero-re-render touch hit-testing & DOM highlight (O(1) math, zero elementFromPoint!)
+  const activeTouchesRef = useRef<Map<number, number>>(new Map());
+  const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const keyElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  const setKeyDomActive = useCallback((midi: number, active: boolean) => {
+    const el = keyElsRef.current.get(midi);
+    if (el) {
+      el.classList.toggle("active", active);
+    }
+  }, []);
+
+  const touchNoteOn = useCallback(
+    (midi: number) => {
+      onNoteOn(midi, 96);
+      setKeyDomActive(midi, true);
+    },
+    [onNoteOn, setKeyDomActive],
+  );
+
+  const touchNoteOffIfUnused = useCallback(
+    (midi: number) => {
+      for (const heldMidi of activeTouchesRef.current.values()) {
+        if (heldMidi === midi) return;
+      }
+      onNoteOff(midi);
+      setKeyDomActive(midi, false);
+    },
+    [onNoteOff, setKeyDomActive],
+  );
+
+  const midiFromMath = useCallback(
+    (rowIdx: number, clientX: number, clientY: number): number | null => {
+      const trackEl = rowRefs.current[rowIdx];
+      const row = keyRows[rowIdx];
+      if (!trackEl || !row || row.whiteKeys.length === 0) return null;
+      const rect = trackEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      const relX = (clientX - rect.left) / rect.width;
+      const relY = (clientY - rect.top) / rect.height;
+      if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return null;
+
+      // Upper 62% of the keybed checks black keys first (O(1) math, zero layout flush)
+      if (relY <= 0.62) {
+        const halfBlack = (0.64 / row.whiteKeys.length) * 0.52;
+        const pct = relX * 100;
+        const halfPct = halfBlack * 100;
+        for (let i = 0; i < row.blackKeys.length; i++) {
+          const bk = row.blackKeys[i];
+          if (pct >= bk.leftPct - halfPct && pct <= bk.leftPct + halfPct) {
+            return bk.midi;
+          }
+        }
+      }
+      const whiteIdx = Math.min(
+        row.whiteKeys.length - 1,
+        Math.max(0, Math.floor(relX * row.whiteKeys.length)),
+      );
+      return row.whiteKeys[whiteIdx] ?? null;
+    },
+    [keyRows],
+  );
+
+  const makeTrackTouchStart = useCallback(
+    (rowIdx: number) => (e: React.TouchEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const midi = midiFromMath(rowIdx, t.clientX, t.clientY);
+        if (midi === null) continue;
+        const prev = activeTouchesRef.current.get(t.identifier);
+        if (prev !== undefined && prev !== midi) {
+          activeTouchesRef.current.delete(t.identifier);
+          touchNoteOffIfUnused(prev);
+        }
+        activeTouchesRef.current.set(t.identifier, midi);
+        touchNoteOn(midi);
+      }
+    },
+    [midiFromMath, touchNoteOffIfUnused, touchNoteOn],
+  );
+
+  const makeTrackTouchMove = useCallback(
+    (rowIdx: number) => (e: React.TouchEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const nextMidi = midiFromMath(rowIdx, t.clientX, t.clientY);
+        const prevMidi = activeTouchesRef.current.get(t.identifier);
+        if (nextMidi === prevMidi) continue;
+        if (prevMidi !== undefined) {
+          activeTouchesRef.current.delete(t.identifier);
+          touchNoteOffIfUnused(prevMidi);
+        }
+        if (nextMidi !== null) {
+          activeTouchesRef.current.set(t.identifier, nextMidi);
+          touchNoteOn(nextMidi);
+        }
+      }
+    },
+    [midiFromMath, touchNoteOffIfUnused, touchNoteOn],
+  );
+
+  const handleTrackTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const prevMidi = activeTouchesRef.current.get(t.identifier);
+        if (prevMidi !== undefined) {
+          activeTouchesRef.current.delete(t.identifier);
+          touchNoteOffIfUnused(prevMidi);
+        }
+      }
+    },
+    [touchNoteOffIfUnused],
+  );
+
   const computeVelocity = (e: React.MouseEvent<HTMLDivElement>): number => {
     const rect = e.currentTarget.getBoundingClientRect();
     const relY = Math.max(0.15, Math.min(1, (e.clientY - rect.top) / rect.height));
@@ -319,12 +448,19 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   const renderKeyRow = (row: KeyRowLayout, rowIdx: number) => (
     <div
       key={rowIdx}
+      ref={(el) => {
+        rowRefs.current[rowIdx] = el;
+      }}
       className={`piano-keys-track${isMobileWeb && mobileMode === "dual" ? " piano-keys-track-dual" : ""}`}
       style={
         skinMode && !(isMobileWeb && mobileMode === "full")
           ? undefined
           : { minWidth: `${row.whiteKeys.length * (isMobileWeb ? 26 : 34)}px` }
       }
+      onTouchStart={makeTrackTouchStart(rowIdx)}
+      onTouchMove={makeTrackTouchMove(rowIdx)}
+      onTouchEnd={handleTrackTouchEnd}
+      onTouchCancel={handleTrackTouchEnd}
     >
       {row.whiteKeys.map((midi) => {
         const isC = midi % 12 === 0;
@@ -333,11 +469,16 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         const octClass = `key-oct-${Math.min(8, Math.max(1, displayOctave))}`;
         const shortcutHint = KEY_HINT_BY_MIDI[midi];
         const isActive = activeSet.has(midi);
-        const isLeftSplit = splitEnabled && midi <= splitKey;
-        const isSplitEdge = splitEnabled && midi === row.firstUpperWhite;
+        const isLeftSplit = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi <= splitKey;
+        const isSplitEdge = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi === row.firstUpperWhite;
         return (
           <div
             key={midi}
+            ref={(el) => {
+              if (el) keyElsRef.current.set(midi, el);
+              else keyElsRef.current.delete(midi);
+            }}
+            data-midi={midi}
             role="button"
             aria-label={`Key ${noteLabel(midi)}`}
             className={`white-key ${isActive ? "active" : ""} ${
@@ -347,15 +488,6 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
             onMouseUp={() => handleKeyMouseUp(midi)}
             onMouseLeave={() => handleKeyMouseLeave(midi)}
-            onTouchStart={(e) => {
-              e.preventDefault();
-              triggerDown(midi, 96);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              triggerUp(midi);
-            }}
-            onTouchCancel={() => triggerUp(midi)}
           >
             {shortcutHint && <span className="key-shortcut-hint">{shortcutHint}</span>}
             {isC && <span className={`key-oct-num ${octClass}`}>{displayOctave}</span>}
@@ -375,10 +507,15 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
       {row.blackKeys.map(({ midi, leftPct }) => {
         const isActive = activeSet.has(midi);
-        const isLeftSplit = splitEnabled && midi <= splitKey;
+        const isLeftSplit = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi <= splitKey;
         return (
           <div
             key={midi}
+            ref={(el) => {
+              if (el) keyElsRef.current.set(midi, el);
+              else keyElsRef.current.delete(midi);
+            }}
+            data-midi={midi}
             role="button"
             aria-label={`Key ${noteLabel(midi)}`}
             className={`black-key ${isActive ? "active" : ""} ${
@@ -392,17 +529,6 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             onMouseEnter={(e) => handleKeyMouseEnter(e, midi, computeVelocity(e))}
             onMouseUp={() => handleKeyMouseUp(midi)}
             onMouseLeave={() => handleKeyMouseLeave(midi)}
-            onTouchStart={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              triggerDown(midi, 96);
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              triggerUp(midi);
-            }}
-            onTouchCancel={() => triggerUp(midi)}
           />
         );
       })}
@@ -421,17 +547,17 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           <div className="mobile-kbd-modes">
             <button
               type="button"
-              className={`mobile-kbd-btn${mobileMode === "dual" ? " active" : ""}`}
-              onClick={() => setMobileMode("dual")}
-            >
-              2 Linhas
-            </button>
-            <button
-              type="button"
               className={`mobile-kbd-btn${mobileMode === "half" ? " active" : ""}`}
               onClick={() => setMobileMode("half")}
             >
               Metade
+            </button>
+            <button
+              type="button"
+              className={`mobile-kbd-btn${mobileMode === "dual" ? " active" : ""}`}
+              onClick={() => setMobileMode("dual")}
+            >
+              2 Linhas
             </button>
             <button
               type="button"
@@ -440,6 +566,15 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             >
               Completo
             </button>
+            {mobileMode !== "half" && onToggleOneHandChord && (
+              <button
+                type="button"
+                className={`mobile-kbd-btn${oneHandChord ? " active" : ""}`}
+                onClick={onToggleOneHandChord}
+              >
+                Acorde 1 mão
+              </button>
+            )}
           </div>
           {mobileMode !== "full" && (
             <div className="mobile-kbd-oct">
