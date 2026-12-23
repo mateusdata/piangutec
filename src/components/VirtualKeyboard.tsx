@@ -80,7 +80,7 @@ function noteLabel(midi: number): string {
   return `${NOTE_NAMES[midi % 12]}${octave}`;
 }
 
-export type MobileKeyboardMode = "half" | "dual" | "full";
+export type MobileKeyboardMode = "simple" | "half" | "dual" | "full";
 
 interface KeyRowLayout {
   whiteKeys: number[];
@@ -188,6 +188,11 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         buildKeyRowLayout(upperMin, upperMax, splitKey, splitEnabled),
         buildKeyRowLayout(lowerMin, lowerMax, splitKey, splitEnabled),
       ];
+    }
+    if (mobileMode === "simple") {
+      // "simple" (Simples) mode: 1 full octave C..C (8 white keys, 5 black keys), max responsive key width
+      const base = Math.max(36, Math.min(84, 60 + mobileOctaveShift * 12));
+      return [buildKeyRowLayout(base, base + 12, splitKey, false)];
     }
     // "half" (Solo) mode: hides everything at/below the red split line and shows pure solo keys forward
     const soloBase = Math.max(48, Math.min(72, 60 + mobileOctaveShift * 12));
@@ -322,9 +327,36 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   }, [triggerDown, triggerUp]);
 
   // Fast zero-re-render touch hit-testing & DOM highlight (O(1) math, zero elementFromPoint!)
+  // Minimum touch gate ensures ultra-quick finger taps ("triscar") never send NoteOff inside
+  // the same audio buffer as NoteOn, so every light tap sounds clearly while long holds
+  // release immediately on lift.
+  const MIN_TOUCH_TAP_MS = 85;
+  const MIN_TOUCH_SLIDE_MS = 50;
   const activeTouchesRef = useRef<Map<number, number>>(new Map());
+  const touchDownAtRef = useRef<Map<number, number>>(new Map());
+  const pendingOffTimersRef = useRef<Map<number, number>>(new Map());
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const rowRectsRef = useRef<(DOMRect | null)[]>([]);
   const keyElsRef = useRef<Map<number, HTMLDivElement>>(new Map());
+
+  const refreshRowRects = useCallback(() => {
+    rowRectsRef.current = rowRefs.current.map((el) => el?.getBoundingClientRect() ?? null);
+  }, []);
+
+  useEffect(() => {
+    refreshRowRects();
+    const onResize = () => refreshRowRects();
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      for (const timer of pendingOffTimersRef.current.values()) {
+        window.clearTimeout(timer);
+      }
+      pendingOffTimersRef.current.clear();
+    };
+  }, [refreshRowRects, keyRows]);
 
   const setKeyDomActive = useCallback((midi: number, active: boolean) => {
     const el = keyElsRef.current.get(midi);
@@ -335,37 +367,68 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
   const touchNoteOn = useCallback(
     (midi: number) => {
-      onNoteOn(midi, 96);
+      const pendingTimer = pendingOffTimersRef.current.get(midi);
+      if (pendingTimer !== undefined) {
+        window.clearTimeout(pendingTimer);
+        pendingOffTimersRef.current.delete(midi);
+        // Clean re-trigger when tapping the same key rapidly
+        onNoteOff(midi);
+      }
+      touchDownAtRef.current.set(midi, performance.now());
+      onNoteOn(midi, 100);
       setKeyDomActive(midi, true);
     },
-    [onNoteOn, setKeyDomActive],
+    [onNoteOn, onNoteOff, setKeyDomActive],
   );
 
   const touchNoteOffIfUnused = useCallback(
-    (midi: number) => {
+    (midi: number, minGateMs: number) => {
       for (const heldMidi of activeTouchesRef.current.values()) {
         if (heldMidi === midi) return;
       }
-      onNoteOff(midi);
-      setKeyDomActive(midi, false);
+      const downAt = touchDownAtRef.current.get(midi) ?? 0;
+      const elapsed = performance.now() - downAt;
+      const remaining = minGateMs - elapsed;
+
+      if (remaining > 4) {
+        // Keep visual press brief (~45ms) while guaranteeing audio voice survives the buffer
+        const existing = pendingOffTimersRef.current.get(midi);
+        if (existing !== undefined) window.clearTimeout(existing);
+        const timerId = window.setTimeout(() => {
+          pendingOffTimersRef.current.delete(midi);
+          // Re-check that another finger didn't re-press this key
+          for (const heldMidi of activeTouchesRef.current.values()) {
+            if (heldMidi === midi) return;
+          }
+          onNoteOff(midi);
+          setKeyDomActive(midi, false);
+        }, Math.ceil(remaining));
+        pendingOffTimersRef.current.set(midi, timerId);
+      } else {
+        onNoteOff(midi);
+        setKeyDomActive(midi, false);
+      }
     },
     [onNoteOff, setKeyDomActive],
   );
 
   const midiFromMath = useCallback(
     (rowIdx: number, clientX: number, clientY: number): number | null => {
-      const trackEl = rowRefs.current[rowIdx];
       const row = keyRows[rowIdx];
-      if (!trackEl || !row || row.whiteKeys.length === 0) return null;
-      const rect = trackEl.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return null;
+      if (!row || row.whiteKeys.length === 0) return null;
+      let rect = rowRectsRef.current[rowIdx];
+      if (!rect || rect.width <= 0 || rect.height <= 0) {
+        rect = rowRefs.current[rowIdx]?.getBoundingClientRect() ?? null;
+        rowRectsRef.current[rowIdx] = rect;
+      }
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
       const relX = (clientX - rect.left) / rect.width;
       const relY = (clientY - rect.top) / rect.height;
       if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return null;
 
-      // Upper 62% of the keybed checks black keys first (O(1) math, zero layout flush)
-      if (relY <= 0.62) {
-        const halfBlack = (0.64 / row.whiteKeys.length) * 0.52;
+      // Upper 60% of the keybed checks black keys first (O(1) math, zero layout flush)
+      if (relY <= 0.6) {
+        const halfBlack = (0.64 / row.whiteKeys.length) * 0.54;
         const pct = relX * 100;
         const halfPct = halfBlack * 100;
         for (let i = 0; i < row.blackKeys.length; i++) {
@@ -387,6 +450,10 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
   const makeTrackTouchStart = useCallback(
     (rowIdx: number) => (e: React.TouchEvent<HTMLDivElement>) => {
       e.preventDefault();
+      // Refresh cached rect once per touchstart burst if needed
+      if (!rowRectsRef.current[rowIdx]) {
+        refreshRowRects();
+      }
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
         const midi = midiFromMath(rowIdx, t.clientX, t.clientY);
@@ -394,13 +461,13 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         const prev = activeTouchesRef.current.get(t.identifier);
         if (prev !== undefined && prev !== midi) {
           activeTouchesRef.current.delete(t.identifier);
-          touchNoteOffIfUnused(prev);
+          touchNoteOffIfUnused(prev, MIN_TOUCH_SLIDE_MS);
         }
         activeTouchesRef.current.set(t.identifier, midi);
         touchNoteOn(midi);
       }
     },
-    [midiFromMath, touchNoteOffIfUnused, touchNoteOn],
+    [midiFromMath, refreshRowRects, touchNoteOffIfUnused, touchNoteOn],
   );
 
   const makeTrackTouchMove = useCallback(
@@ -413,7 +480,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         if (nextMidi === prevMidi) continue;
         if (prevMidi !== undefined) {
           activeTouchesRef.current.delete(t.identifier);
-          touchNoteOffIfUnused(prevMidi);
+          touchNoteOffIfUnused(prevMidi, MIN_TOUCH_SLIDE_MS);
         }
         if (nextMidi !== null) {
           activeTouchesRef.current.set(t.identifier, nextMidi);
@@ -432,7 +499,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         const prevMidi = activeTouchesRef.current.get(t.identifier);
         if (prevMidi !== undefined) {
           activeTouchesRef.current.delete(t.identifier);
-          touchNoteOffIfUnused(prevMidi);
+          touchNoteOffIfUnused(prevMidi, MIN_TOUCH_TAP_MS);
         }
       }
     },
@@ -469,8 +536,14 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
         const octClass = `key-oct-${Math.min(8, Math.max(1, displayOctave))}`;
         const shortcutHint = KEY_HINT_BY_MIDI[midi];
         const isActive = activeSet.has(midi);
-        const isLeftSplit = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi <= splitKey;
-        const isSplitEdge = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi === row.firstUpperWhite;
+        const isLeftSplit =
+          splitEnabled &&
+          !(isMobileWeb && (mobileMode === "half" || mobileMode === "simple")) &&
+          midi <= splitKey;
+        const isSplitEdge =
+          splitEnabled &&
+          !(isMobileWeb && (mobileMode === "half" || mobileMode === "simple")) &&
+          midi === row.firstUpperWhite;
         return (
           <div
             key={midi}
@@ -507,7 +580,10 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
 
       {row.blackKeys.map(({ midi, leftPct }) => {
         const isActive = activeSet.has(midi);
-        const isLeftSplit = splitEnabled && !(isMobileWeb && mobileMode === "half") && midi <= splitKey;
+        const isLeftSplit =
+          splitEnabled &&
+          !(isMobileWeb && (mobileMode === "half" || mobileMode === "simple")) &&
+          midi <= splitKey;
         return (
           <div
             key={midi}
@@ -547,6 +623,13 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           <div className="mobile-kbd-modes">
             <button
               type="button"
+              className={`mobile-kbd-btn${mobileMode === "simple" ? " active" : ""}`}
+              onClick={() => setMobileMode("simple")}
+            >
+              Simples
+            </button>
+            <button
+              type="button"
               className={`mobile-kbd-btn${mobileMode === "half" ? " active" : ""}`}
               onClick={() => setMobileMode("half")}
             >
@@ -566,7 +649,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             >
               Completo
             </button>
-            {mobileMode !== "half" && onToggleOneHandChord && (
+            {mobileMode !== "half" && mobileMode !== "simple" && onToggleOneHandChord && (
               <button
                 type="button"
                 className={`mobile-kbd-btn${oneHandChord ? " active" : ""}`}

@@ -525,6 +525,14 @@
   height: 58% !important;
 }
 
+.and-keyboard-bed .piano-keys-mobile-simple .key-note-letter {
+  font-size: 13px !important;
+}
+
+.and-keyboard-bed .piano-keys-mobile-simple .key-oct-num {
+  font-size: 10px !important;
+}
+
 /* Non-intrusive bottom-left toast */
 .and-toast {
   position: fixed;
