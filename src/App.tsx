@@ -30,6 +30,21 @@ const KEY_TO_SECTION: Record<string, string> = {
   F9: "Fill 1",
   F10: "Fill 2",
   F12: "Fill 4",
+  "1": "Fill 1",
+  "2": "Fill 2",
+  "3": "Fill 3",
+  "4": "Fill 4",
+};
+
+const CODE_TO_SECTION: Record<string, string> = {
+  Digit1: "Fill 1",
+  Digit2: "Fill 2",
+  Digit3: "Fill 3",
+  Digit4: "Fill 4",
+  Numpad1: "Fill 1",
+  Numpad2: "Fill 2",
+  Numpad3: "Fill 3",
+  Numpad4: "Fill 4",
 };
 
 const CTRL_KEY_TO_SECTION: Record<string, string> = {
@@ -1504,9 +1519,13 @@ export function App() {
         return;
       }
 
+      if (event.repeat || event.altKey || event.metaKey) {
+        return;
+      }
+
       const targetSection = event.ctrlKey
         ? CTRL_KEY_TO_SECTION[key]
-        : KEY_TO_SECTION[key];
+        : KEY_TO_SECTION[key] ?? (!event.shiftKey ? CODE_TO_SECTION[event.code] : undefined);
       if (!targetSection) {
         return;
       }

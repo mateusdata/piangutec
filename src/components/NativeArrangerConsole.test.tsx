@@ -132,6 +132,10 @@ describe("NativeArrangerConsole (100% HTML/CSS PSR-SX900)", () => {
     expect(screen.getByRole("button", { name: "Intro 3" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Variation 1" })).toHaveAttribute("aria-keyshortcuts", "F5");
     expect(screen.getByRole("button", { name: "Variation 2" })).toHaveAttribute("aria-keyshortcuts", "F6");
+    expect(screen.getByRole("button", { name: "Fill 1" })).toHaveAttribute("aria-keyshortcuts", "1");
+    expect(screen.getByRole("button", { name: "Fill 2" })).toHaveAttribute("aria-keyshortcuts", "2");
+    expect(screen.getByRole("button", { name: "Fill 3" })).toHaveAttribute("aria-keyshortcuts", "3");
+    expect(screen.getByRole("button", { name: "Fill 4" })).toHaveAttribute("aria-keyshortcuts", "4");
   });
 
   it("removes Style Control strip completely when TAB hides it, while keeping TAB/STOP/EXIT/Keyboard accessible", () => {

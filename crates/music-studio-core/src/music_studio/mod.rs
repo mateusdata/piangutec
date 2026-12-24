@@ -4897,13 +4897,17 @@ impl MusicStudioArrangerEngine {
                         .or_else(|| style.sections.first())
                     {
                         let sec_len = sec.length_ticks.max(500) as f64;
-                        // Intros are quantized to the next quarter note, not the
-                        // end of a possibly multi-bar variation. Keep authored
-                        // intro event positions (including leading rests) intact.
+                        // Intros quantize to the next beat (500 ticks); Fills quantize
+                        // to the next half-bar (1000 ticks, matching Music Studio "Auto")
+                        // instead of waiting for the end of a multi-bar variation.
                         let boundary = if self.pending_section.as_deref()
                             .map(|name| name.starts_with("Intro")).unwrap_or(false)
                         {
                             (((prev_tick / 500.0).floor() + 1.0) * 500.0).min(sec_len)
+                        } else if self.pending_section.as_deref()
+                            .map(|name| name.starts_with("Fill")).unwrap_or(false)
+                        {
+                            (((prev_tick / 1000.0).floor() + 1.0) * 1000.0).min(sec_len)
                         } else {
                             sec_len
                         };
@@ -5623,7 +5627,11 @@ mod tests {
             instruments: vec![lead, second],
             styles: vec![RhythmStyle {
                 id: 1, name: "test".into(), category: "test".into(), bpm: 120.0,
-                sections: vec![section(1, "Variation 1", 16000, true), section(2, "Intro 1", 1000, false)],
+                sections: vec![
+                section(1, "Variation 1", 16000, true),
+                section(2, "Intro 1", 1000, false),
+                section(3, "Fill 1", 2000, false),
+            ],
                 ots_presets: vec![OtsPresetSummary {index:0, name:"default".into(), upper1_instrument:0, upper2_instrument:None, lower_instrument:None}],
                 sty_warnings: vec![], has_audio_style_chunks:false, uses_expansion_kit:false, sty_diagnostics_summary:None,
             }], ots_presets: vec![], source_paths: vec![], sty_warnings: vec![],
@@ -5872,6 +5880,37 @@ mod tests {
             assert_eq!(engine.active_section, "Intro 1");
             assert!(blocks * frames < 24000 + frames);
             for _ in 0..(48000 / frames + 3) { engine.process_block(&mut l, &mut r); }
+            assert_eq!(engine.active_section, "Variation 1");
+            assert!(l.iter().chain(r.iter()).all(|x| x.is_finite()));
+        }
+    }
+
+    #[test]
+    fn fill_quantizes_to_half_bar_not_long_variation() {
+        for frames in [128, 256, 512, 1024] {
+            let mut engine = MusicStudioArrangerEngine::new(48000.0);
+            engine.load_package(performance_fixture());
+            engine.set_transport(true, None, Some(120.0));
+            engine.set_section("Variation 1", true);
+            engine.current_tick = 120.0;
+            engine.set_section("Fill 1", false);
+            assert_eq!(engine.active_section, "Variation 1");
+            assert_eq!(engine.pending_section.as_deref(), Some("Fill 1"));
+            let mut l = vec![0.0; frames];
+            let mut r = l.clone();
+            // Half-bar (1000 ticks) from tick 120 at 120 BPM = 880 ticks = 0.88s = 42,240 samples
+            let max_blocks = 48000 / frames + 2;
+            let mut blocks = 0;
+            while engine.active_section != "Fill 1" && blocks < max_blocks {
+                engine.process_block(&mut l, &mut r);
+                blocks += 1;
+            }
+            assert_eq!(engine.active_section, "Fill 1", "Fill did not trigger within half-bar: {frames}");
+            assert!(blocks * frames < 48000 + frames);
+            // Fill 1 (2000 ticks = 2.0s at 120 BPM) returns cleanly to Variation 1
+            for _ in 0..(96000 / frames + 4) {
+                engine.process_block(&mut l, &mut r);
+            }
             assert_eq!(engine.active_section, "Variation 1");
             assert!(l.iter().chain(r.iter()).all(|x| x.is_finite()));
         }

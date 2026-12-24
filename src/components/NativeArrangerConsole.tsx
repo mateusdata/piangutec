@@ -1810,11 +1810,11 @@ export function NativeArrangerConsole({
                   <span className="hw-sc-lbl">FILL</span>
                   <div className="hw-sc-btn-row">
                     {[
-                      { num: 1, letter: "A" },
-                      { num: 2, letter: "B" },
-                      { num: 3, letter: "C" },
-                      { num: 4, letter: "D" },
-                    ].map(({ num, letter }) => {
+                      { num: 1, letter: "A", key: "1" },
+                      { num: 2, letter: "B", key: "2" },
+                      { num: 3, letter: "C", key: "3" },
+                      { num: 4, letter: "D", key: "4" },
+                    ].map(({ num, letter, key }) => {
                       const sec = `Fill ${num}`;
                       const st = sectionState(sec);
                       return (
@@ -1823,12 +1823,14 @@ export function NativeArrangerConsole({
                           type="button"
                           disabled={!st.exists}
                           aria-label={sec}
+                          aria-keyshortcuts={key}
                           className={`hw-tall-btn ${st.active ? "is-lit" : ""} ${st.pending ? "is-pending" : ""}`}
-                          title={st.exists ? sec : `${sec} (indisponível neste ritmo)`}
+                          title={st.exists ? `${sec} (${key})` : `${sec} (indisponível neste ritmo)`}
                           onClick={() => onSectionClick(sec)}
                         >
                           <span className={`hw-led-bar ${st.pending ? "pending" : st.active ? "on" : ""}`} />
                           <span className="hw-tall-glyph">{letter}</span>
+                          <span className="hw-sc-kbd">{key}</span>
                         </button>
                       );
                     })}
