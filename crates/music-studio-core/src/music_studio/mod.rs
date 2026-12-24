@@ -4933,7 +4933,7 @@ impl MusicStudioArrangerEngine {
                             if let Some(ref pend) = self.pending_section {
                                 transition_next = Some(pend.clone());
                             } else if !sec.is_loop {
-                                if sec.jump_to == -2 {
+                                if sec.name.starts_with("Intro") || sec.jump_to == -2 {
                                     transition_next = Some(self.last_main_variation.clone());
                                 } else if sec.jump_to > 0 {
                                     let target_id = sec.jump_to as u32;
@@ -5016,6 +5016,9 @@ impl MusicStudioArrangerEngine {
                 }
             } else {
                 if let Some(next_sec) = transition_next {
+                    if next_sec.starts_with("Variation") {
+                        self.last_main_variation = next_sec.clone();
+                    }
                     self.active_section = next_sec;
                     self.pending_section = None;
                 }
@@ -5914,6 +5917,46 @@ mod tests {
             assert_eq!(engine.active_section, "Variation 1");
             assert!(l.iter().chain(r.iter()).all(|x| x.is_finite()));
         }
+    }
+
+    #[test]
+    fn intro_preserves_current_variation_even_when_file_has_jump_to() {
+        let mut pkg = (*performance_fixture()).clone();
+        let var1 = pkg.styles[0].sections[0].clone();
+        let mut var2 = var1.clone();
+        var2.id = 4;
+        var2.name = "Variation 2".to_string();
+        let mut intro2 = pkg.styles[0].sections[1].clone();
+        intro2.id = 5;
+        intro2.name = "Intro 2".to_string();
+        intro2.jump_to = 4; // Authored jump_to pointing to Variation 2
+        let mut intro3 = intro2.clone();
+        intro3.id = 6;
+        intro3.name = "Intro 3".to_string();
+        intro3.jump_to = 1; // Authored jump_to pointing to Variation 1
+        pkg.styles[0].sections.extend([var2, intro2, intro3]);
+
+        let mut engine = MusicStudioArrangerEngine::new(48000.0);
+        engine.load_package(Arc::new(pkg));
+        let mut l = vec![0.0; 512];
+        let mut r = l.clone();
+
+        // While on Variation 1 (A), triggering Intro 2 must return to Variation 1 (A)
+        engine.set_section("Variation 1", true);
+        engine.set_section("Intro 2", true);
+        engine.set_transport(true, None, Some(120.0));
+        for _ in 0..(48000 / 512 + 4) {
+            engine.process_block(&mut l, &mut r);
+        }
+        assert_eq!(engine.active_section, "Variation 1");
+
+        // While on Variation 2 (B), triggering Intro 1/2/3 must stay on Variation 2 (B)
+        engine.set_section("Variation 2", true);
+        engine.set_section("Intro 3", true);
+        for _ in 0..(48000 / 512 + 4) {
+            engine.process_block(&mut l, &mut r);
+        }
+        assert_eq!(engine.active_section, "Variation 2");
     }
 
     #[test]
