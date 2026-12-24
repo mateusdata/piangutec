@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 
@@ -110,7 +110,17 @@ export function SearchableSelect({
     return filteredOptions;
   }, [groups, filteredGroups, filteredOptions]);
 
-  useEffect(() => {
+  const computePortalPos = useCallback(() => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    const popWidth = Math.max(280, Math.min(360, Math.round(rect.width) + 60));
+    const maxLeft = Math.max(8, window.innerWidth - popWidth - 12);
+    const left = Math.round(Math.min(Math.max(8, rect.left), maxLeft));
+    const top = Math.round(Math.min(rect.bottom + 4, Math.max(8, window.innerHeight - 360)));
+    return { top, left, width: popWidth };
+  }, []);
+
+  useLayoutEffect(() => {
     const justOpened = open && !wasOpenRef.current;
     wasOpenRef.current = open;
     if (justOpened) {
@@ -120,31 +130,41 @@ export function SearchableSelect({
       setQuery("");
       const selectedIdx = allItems.findIndex((item) => item.value === value);
       setHighlightIdx(selectedIdx >= 0 ? selectedIdx : 0);
+      if (usePortal) {
+        const nextPos = computePortalPos();
+        if (nextPos) setPortalPos(nextPos);
+      }
       requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        const activeOption = listRef.current?.querySelector<HTMLElement>(
+        inputRef.current?.focus({ preventScroll: true });
+        const list = listRef.current;
+        const activeOption = list?.querySelector<HTMLElement>(
           '[role="option"][aria-selected="true"]',
         );
-        if (activeOption && typeof activeOption.scrollIntoView === "function") {
-          activeOption.scrollIntoView({ block: "center" });
+        if (list && activeOption) {
+          const targetTop =
+            activeOption.offsetTop - list.clientHeight / 2 + activeOption.offsetHeight / 2;
+          list.scrollTop = Math.max(0, targetTop);
         }
       });
     }
-  }, [open, allItems, value]);
+  }, [open, allItems, value, usePortal, computePortalPos]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open || !usePortal) {
       setPortalPos(null);
       return;
     }
-    const updatePos = () => {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const popWidth = Math.max(280, Math.min(360, rect.width + 60));
-      const maxLeft = Math.max(8, window.innerWidth - popWidth - 12);
-      const left = Math.min(Math.max(8, rect.left), maxLeft);
-      const top = Math.min(rect.bottom + 4, Math.max(8, window.innerHeight - 360));
-      setPortalPos({ top, left, width: popWidth });
+    const updatePos = (e?: Event) => {
+      if (e && e.type === "scroll" && popoverRef.current?.contains(e.target as Node)) {
+        return;
+      }
+      const next = computePortalPos();
+      if (!next) return;
+      setPortalPos((prev) =>
+        prev && prev.top === next.top && prev.left === next.left && prev.width === next.width
+          ? prev
+          : next,
+      );
     };
     updatePos();
     window.addEventListener("resize", updatePos);
@@ -153,7 +173,7 @@ export function SearchableSelect({
       window.removeEventListener("resize", updatePos);
       window.removeEventListener("scroll", updatePos, true);
     };
-  }, [open, usePortal]);
+  }, [open, usePortal, computePortalPos]);
 
   useEffect(() => {
     if (!open) return;
@@ -249,25 +269,36 @@ export function SearchableSelect({
         aria-label={`${ariaLabel} Trigger`}
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setOpen((prev) => {
+            const next = !prev;
+            if (next && usePortal) {
+              const pos = computePortalPos();
+              if (pos) setPortalPos(pos);
+            }
+            return next;
+          });
+        }}
       >
         {selectedOption?.label ?? "Select..."}
       </button>
 
       {open &&
         (() => {
+          const resolvedPortalPos = usePortal ? (portalPos ?? computePortalPos()) : null;
+          if (usePortal && !resolvedPortalPos) return null;
           const popoverEl = (
             <div
               ref={popoverRef}
               className="searchable-select-popover"
               data-testid={`${testIdPrefix}-popover`}
               style={
-                usePortal && portalPos
+                usePortal && resolvedPortalPos
                   ? {
                       position: "fixed",
-                      top: `${portalPos.top}px`,
-                      left: `${portalPos.left}px`,
-                      width: `${portalPos.width}px`,
+                      top: `${resolvedPortalPos.top}px`,
+                      left: `${resolvedPortalPos.left}px`,
+                      width: `${resolvedPortalPos.width}px`,
                       zIndex: 2500,
                     }
                   : undefined
@@ -296,7 +327,7 @@ export function SearchableSelect({
                     onClick={() => {
                       setQuery("");
                       setHighlightIdx(0);
-                      inputRef.current?.focus();
+                      inputRef.current?.focus({ preventScroll: true });
                     }}
                   >
                     <X size={12} />

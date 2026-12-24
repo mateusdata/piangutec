@@ -1774,6 +1774,7 @@ input[type="range"].studio-range::-webkit-slider-thumb {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style;
 }
 
 .searchable-select-search-row {
@@ -1812,6 +1813,7 @@ input[type="range"].studio-range::-webkit-slider-thumb {
 }
 
 .searchable-select-list {
+  position: relative;
   max-height: 310px;
   overflow-y: auto;
   padding: 6px;
