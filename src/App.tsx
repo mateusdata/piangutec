@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { engineClient } from "./services/engineClient";
 import { ArrangerTopbar, type StudioAppMode } from "./components/ArrangerTopbar";
 import { LogsDialog, type StudioLogEntry } from "./components/LogsDialog";
@@ -6,9 +7,11 @@ import { resolveStyWarnings } from "./components/LcdPanel";
 import { DEFAULT_VELOCITY_CURVE } from "./components/VelocitySettings";
 import { NativeArrangerConsole } from "./components/NativeArrangerConsole";
 import { RecordingToast } from "./components/RecordingToast";
+import { CameraPreviewOverlay } from "./components/CameraPreviewOverlay";
 import type {
   AudioDriverStatus,
   AudioRecordingResult,
+  CameraPreviewStatus,
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
@@ -17,6 +20,7 @@ import type {
   ImportedFolderResult,
   MusicPackageEntry,
   MusicPackageSummary,
+  RecordingMode,
 } from "./types/engine";
 
 const KEY_TO_SECTION: Record<string, string> = {
@@ -288,8 +292,162 @@ export function App() {
   const recordingBusyRef = useRef(false);
   const [recordingElapsedSecs, setRecordingElapsedSecs] = useState(0);
   const [recordingMicActive, setRecordingMicActive] = useState(false);
+  const [recordingMode, setRecordingMode] = useState<RecordingMode>("audio");
+  const [cameraPreview, setCameraPreview] = useState<CameraPreviewStatus | null>(null);
+  const [cameraPreviewLoading, setCameraPreviewLoading] = useState(false);
+  const [cameraStreamNonce, setCameraStreamNonce] = useState(0);
   const [recordingResult, setRecordingResult] = useState<AudioRecordingResult | null>(null);
   const recordingStartedAtRef = useRef<number>(0);
+  const [globalShortcutsSupported, setGlobalShortcutsSupported] = useState(false);
+  const [globalShortcutsEnabled, setGlobalShortcutsEnabled] = useState(false);
+  const [globalShortcutsBusy, setGlobalShortcutsBusy] = useState(false);
+
+  useEffect(() => {
+    if (!engineClient.isTauri()) return;
+    let active = true;
+    void engineClient
+      .getGlobalShortcutsStatus()
+      .then((st) => {
+        if (!active) return;
+        setGlobalShortcutsSupported(st.supported);
+        setGlobalShortcutsEnabled(st.enabled);
+      })
+      .catch(() => {});
+
+    let unlisten: (() => void) | null = null;
+    void listen<MusicPackageSummary>("studio:global-shortcut-summary", (event) => {
+      if (!active || !event.payload) return;
+      arrangerRevision.current++;
+      setArranger(event.payload);
+    }).then((fn) => {
+      if (!active) fn();
+      else unlisten = fn;
+    });
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const handleToggleGlobalShortcuts = useCallback(
+    async (enabled: boolean) => {
+      setGlobalShortcutsBusy(true);
+      try {
+        const st = await engineClient.setGlobalShortcutsEnabled(enabled);
+        setGlobalShortcutsEnabled(st.enabled);
+        if (st.enabled) {
+          appendLog(
+            st.note
+              ? `Atalhos globais ativados (${st.backend}). ${st.note}`
+              : `Atalhos globais ativados (${st.backend}): F1–F12 e 1–4 funcionam mesmo fora da janela.`,
+            "Opções",
+          );
+        } else {
+          appendLog("Atalhos globais desativados.", "Opções");
+        }
+      } catch (error) {
+        setGlobalShortcutsEnabled(false);
+        setStatusMsg(`Erro ao configurar atalhos globais: ${String(error)}`);
+      } finally {
+        setGlobalShortcutsBusy(false);
+      }
+    },
+    [appendLog, setStatusMsg],
+  );
+
+  const handleSelectCamera = useCallback(
+    async (cameraId: string | null) => {
+      if (isRecording) return;
+      setCameraPreviewLoading(true);
+      try {
+        const st = await engineClient.selectCameraDevice(cameraId);
+        setCameraPreview(st);
+        setCameraStreamNonce((n) => n + 1);
+        if (st.camera_available) {
+          appendLog(`Câmera selecionada: ${st.camera_name ?? "Câmera padrão"}.`, "Gravação");
+        } else if (cameraId === "none") {
+          appendLog("Modo tela escura selecionado para gravação MP4.", "Gravação");
+        } else {
+          appendLog("Nenhuma câmera ativa detectada no momento.", "Gravação");
+        }
+      } catch (error) {
+        setStatusMsg(`Erro ao trocar câmera: ${String(error)}`);
+      } finally {
+        setCameraPreviewLoading(false);
+      }
+    },
+    [appendLog, isRecording, setStatusMsg],
+  );
+
+  const handleRefreshCameras = useCallback(async () => {
+    if (isRecording) return;
+    setCameraPreviewLoading(true);
+    try {
+      const currentId = cameraPreview?.selected_camera_id ?? null;
+      const st = await engineClient.selectCameraDevice(currentId);
+      setCameraPreview(st);
+      setCameraStreamNonce((n) => n + 1);
+    } catch (error) {
+      setStatusMsg(`Erro ao atualizar câmeras: ${String(error)}`);
+    } finally {
+      setCameraPreviewLoading(false);
+    }
+  }, [cameraPreview?.selected_camera_id, isRecording, setStatusMsg]);
+
+  useEffect(() => {
+    return () => {
+      void engineClient.stopCameraPreview().catch(() => {});
+    };
+  }, []);
+
+  const handleRecordingModeChange = useCallback(
+    async (nextMode: RecordingMode) => {
+      if (isRecording || recordingBusyRef.current) return;
+      setRecordingMode(nextMode);
+      if (nextMode === "video") {
+        setCameraPreviewLoading(true);
+        try {
+          const st = await engineClient.startCameraPreview();
+          setCameraPreview(st);
+          setCameraStreamNonce((n) => n + 1);
+          if (st.error) {
+            appendLog(st.error, "Gravação");
+          } else if (st.camera_available) {
+            appendLog(
+              `Câmera conectada para prévia: ${st.camera_name ?? "Câmera padrão"}.`,
+              "Gravação",
+            );
+          } else {
+            appendLog(
+              "Nenhuma câmera ativa detectada; o vídeo MP4 será gravado com tela escura.",
+              "Gravação",
+            );
+          }
+        } catch (error) {
+          setCameraPreview({
+            active: true,
+            camera_available: false,
+            camera_name: null,
+            preview_url: null,
+            recording: false,
+            error: String(error),
+          });
+        } finally {
+          setCameraPreviewLoading(false);
+        }
+      } else {
+        setCameraPreview(null);
+        setCameraPreviewLoading(false);
+        try {
+          await engineClient.stopCameraPreview();
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [appendLog, isRecording],
+  );
 
   useEffect(() => {
     if (!isRecording) return;
@@ -311,23 +469,51 @@ export function App() {
     try {
       if (!isRecording) {
         setRecordingResult(null);
-        const st = await engineClient.startAudioRecording();
+        const st =
+          recordingMode === "video"
+            ? await engineClient.startVideoRecording()
+            : await engineClient.startAudioRecording();
         recordingStartedAtRef.current = performance.now();
         setRecordingElapsedSecs(0);
         setRecordingMicActive(st.mic_active);
         setIsRecording(true);
-        appendLog(
-          st.mic_active
-            ? `Gravação iniciada (áudio interno + ${st.mic_name ?? "microfone padrão"}).`
-            : "Gravação iniciada (somente áudio interno; microfone indisponível).",
-          "Gravação",
-        );
+        if (recordingMode === "video") {
+          const previewSt = await engineClient.getCameraPreviewStatus().catch(() => null);
+          if (previewSt) {
+            setCameraPreview(previewSt);
+            setCameraStreamNonce((n) => n + 1);
+          }
+          const camDesc = st.camera_active
+            ? `câmera ${st.camera_name ?? "padrão"}`
+            : "tela escura (sem câmera)";
+          const micDesc = st.mic_active
+            ? `áudio interno + ${st.mic_name ?? "microfone padrão"}`
+            : "somente áudio interno";
+          appendLog(`Gravação de vídeo MP4 iniciada (${camDesc}; ${micDesc}).`, "Gravação");
+        } else {
+          appendLog(
+            st.mic_active
+              ? `Gravação iniciada (áudio interno + ${st.mic_name ?? "microfone padrão"}).`
+              : "Gravação iniciada (somente áudio interno; microfone indisponível).",
+            "Gravação",
+          );
+        }
       } else {
-        const res = await engineClient.stopAudioRecording();
+        const res =
+          recordingMode === "video"
+            ? await engineClient.stopVideoRecording()
+            : await engineClient.stopAudioRecording();
         setIsRecording(false);
         setRecordingElapsedSecs(0);
         setRecordingMicActive(false);
         setRecordingResult(res);
+        if (recordingMode === "video") {
+          const previewSt = await engineClient.getCameraPreviewStatus().catch(() => null);
+          if (previewSt) {
+            setCameraPreview(previewSt);
+            setCameraStreamNonce((n) => n + 1);
+          }
+        }
         appendLog(
           res.file_path
             ? `Gravação salva em ${res.file_path}`
@@ -341,7 +527,7 @@ export function App() {
       recordingBusyRef.current = false;
       setRecordingBusy(false);
     }
-  }, [appendLog, isRecording, setStatusMsg]);
+  }, [appendLog, isRecording, recordingMode, setStatusMsg]);
 
   // Track original BPM per loaded rhythm/style (never overwritten by manual BPM edits)
   const originalBpmStyleKeyRef = useRef<string>("");
@@ -628,7 +814,7 @@ export function App() {
 
   const handlePickKontaktDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador disponível no Piangutec");
+      setStatusMsg("Importador disponível no PiangoTech");
       return;
     }
     arrangerRevision.current++;
@@ -655,7 +841,7 @@ export function App() {
 
   const handlePickKontaktFolderDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador de pasta disponível no Piangutec");
+      setStatusMsg("Importador de pasta disponível no PiangoTech");
       return;
     }
     arrangerRevision.current++;
@@ -1587,8 +1773,18 @@ export function App() {
         recordingBusy={recordingBusy}
         recordingElapsedSecs={recordingElapsedSecs}
         recordingMicActive={recordingMicActive}
+        recordingMode={recordingMode}
+        onRecordingModeChange={(mode) => {
+          void handleRecordingModeChange(mode);
+        }}
         onToggleRecording={() => {
           void handleToggleRecording();
+        }}
+        globalShortcutsSupported={globalShortcutsSupported}
+        globalShortcutsEnabled={globalShortcutsEnabled}
+        globalShortcutsBusy={globalShortcutsBusy}
+        onToggleGlobalShortcuts={(enabled) => {
+          void handleToggleGlobalShortcuts(enabled);
         }}
       />
 
@@ -1690,6 +1886,21 @@ export function App() {
         />
       </main>
 
+      <CameraPreviewOverlay
+        visible={recordingMode === "video"}
+        status={cameraPreview}
+        loading={cameraPreviewLoading}
+        isRecording={isRecording && recordingMode === "video"}
+        webStream={engineClient.getWebCameraStream()}
+        streamNonce={cameraStreamNonce}
+        onSelectCamera={(camId) => {
+          void handleSelectCamera(camId);
+        }}
+        onRefreshCameras={() => {
+          void handleRefreshCameras();
+        }}
+      />
+
       <RecordingToast
         result={recordingResult}
         isDesktop={engineClient.isTauri()}
@@ -1709,7 +1920,7 @@ export function App() {
       <footer className="keyboard-dock keyboard-dock-compact">
         <div className="app-build-version" aria-label="Versão de compilação">
           <span>
-            Piangutec v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}
+            PiangoTech v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}
           </span>
           <span className="app-build-sep">•</span>
           <span>

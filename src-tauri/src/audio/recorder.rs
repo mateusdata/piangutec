@@ -22,6 +22,9 @@ pub struct AudioRecordingStatus {
     pub mic_active: bool,
     pub mic_name: Option<String>,
     pub file_name: Option<String>,
+    pub mode: String,
+    pub camera_active: bool,
+    pub camera_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,6 +36,9 @@ pub struct AudioRecordingResult {
     pub mic_active: bool,
     pub mic_name: Option<String>,
     pub size_bytes: u64,
+    pub mode: String,
+    pub camera_active: bool,
+    pub camera_name: Option<String>,
 }
 
 /// Lock-free single-producer single-consumer ring buffer for f32 audio samples.
@@ -194,6 +200,9 @@ impl AudioRecorder {
                 mic_active: sess.mic_active,
                 mic_name: sess.mic_name.clone(),
                 file_name: Some(sess.file_name.clone()),
+                mode: "audio".to_string(),
+                camera_active: false,
+                camera_name: None,
             }
         } else {
             AudioRecordingStatus {
@@ -203,6 +212,9 @@ impl AudioRecorder {
                 mic_active: false,
                 mic_name: None,
                 file_name: None,
+                mode: "audio".to_string(),
+                camera_active: false,
+                camera_name: None,
             }
         }
     }
@@ -212,17 +224,33 @@ impl AudioRecorder {
         output_dir: PathBuf,
         engine_sample_rate: u32,
     ) -> Result<AudioRecordingStatus, String> {
+        std::fs::create_dir_all(&output_dir)
+            .map_err(|e| format!("Não foi possível preparar pasta de destino: {e}"))?;
+        let file_name = generate_recording_filename_with_ext("wav");
+        let file_path = output_dir.join(&file_name);
+        self.start_to_path(file_path, engine_sample_rate)
+    }
+
+    pub fn start_to_path(
+        &self,
+        file_path: PathBuf,
+        engine_sample_rate: u32,
+    ) -> Result<AudioRecordingStatus, String> {
         let mut guard = self.session.lock();
         if guard.is_some() {
             return Err("Gravação já está em andamento.".to_string());
         }
 
         let sample_rate = engine_sample_rate.max(8000);
-        std::fs::create_dir_all(&output_dir)
-            .map_err(|e| format!("Não foi possível preparar pasta de destino: {e}"))?;
+        if let Some(parent) = file_path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Não foi possível preparar pasta de destino: {e}"))?;
+        }
 
-        let file_name = generate_recording_filename();
-        let file_path = output_dir.join(&file_name);
+        let file_name = file_path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| generate_recording_filename_with_ext("wav"));
 
         let spec = WavSpec {
             channels: 2,
@@ -293,6 +321,9 @@ impl AudioRecorder {
             mic_active,
             mic_name: mic_name.clone(),
             file_name: Some(file_name.clone()),
+            mode: "audio".to_string(),
+            camera_active: false,
+            camera_name: None,
         };
 
         *guard = Some(ActiveRecordingSession {
@@ -359,6 +390,9 @@ impl AudioRecorder {
             mic_active: session.mic_active,
             mic_name: session.mic_name,
             size_bytes,
+            mode: "audio".to_string(),
+            camera_active: false,
+            camera_name: None,
         })
     }
 }
@@ -526,13 +560,13 @@ fn run_wav_writer_loop(
     Ok(total_frames)
 }
 
-fn generate_recording_filename() -> String {
+pub fn generate_recording_filename_with_ext(ext: &str) -> String {
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
     let (year, month, day, hour, minute, second) = unix_secs_to_utc_calendar(secs);
-    format!("Piangutec_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}.wav")
+    format!("PiangoTech_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}.{ext}")
 }
 
 /// Howard Hinnant's civil-from-days algorithm (UTC).

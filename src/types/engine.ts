@@ -249,6 +249,31 @@ export interface AudioDriverStatus {
   asio_devices: string[];
 }
 
+export interface GlobalShortcutsStatus {
+  enabled: boolean;
+  supported: boolean;
+  backend: string;
+  note?: string | null;
+}
+
+export type RecordingMode = "audio" | "video";
+
+export interface CameraDeviceInfo {
+  id: string;
+  name: string;
+}
+
+export interface CameraPreviewStatus {
+  active: boolean;
+  camera_available: boolean;
+  camera_name: string | null;
+  selected_camera_id?: string | null;
+  cameras?: CameraDeviceInfo[];
+  preview_url: string | null;
+  recording: boolean;
+  error?: string | null;
+}
+
 export interface AudioRecordingStatus {
   recording: boolean;
   elapsed_secs: number;
@@ -256,6 +281,9 @@ export interface AudioRecordingStatus {
   mic_active: boolean;
   mic_name: string | null;
   file_name: string | null;
+  mode?: RecordingMode | string;
+  camera_active?: boolean;
+  camera_name?: string | null;
 }
 
 export interface AudioRecordingResult {
@@ -267,6 +295,9 @@ export interface AudioRecordingResult {
   mic_active: boolean;
   mic_name: string | null;
   size_bytes: number;
+  mode?: RecordingMode | string;
+  camera_active?: boolean;
+  camera_name?: string | null;
 }
 
 export interface MidiPortInfo {

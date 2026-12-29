@@ -529,7 +529,7 @@ fn looks_like_zone_97(data: &[u8], off: usize) -> bool {
     let ch = hdr[36];
     let sr_u32 = u32::from_le_bytes([hdr[37], hdr[38], hdr[39], hdr[40]]);
     let eff_sr = if sr_u32 != 0 { sr_u32 } else { sr_u16 };
-    // Piangutec stores the low 16 bits of sample_rate in hdr[33..35] (e.g. 192000 & 0xFFFF = 60928).
+    // PiangoTech stores the low 16 bits of sample_rate in hdr[33..35] (e.g. 192000 & 0xFFFF = 60928).
     let sr_consistent = sr_u32 == 0 || sr_u16 == 0 || (sr_u32 & 0xFFFF) == sr_u16;
     let nfr = u32::from_le_bytes([hdr[45], hdr[46], hdr[47], hdr[48]]);
     root <= 127
@@ -1541,12 +1541,12 @@ fn parse_rhythm_tracks(
     by_section
 }
 
-/// Parses a proprietary Piangutec `.Music` / `.Template` binary file completely cleanly.
+/// Parses a proprietary PiangoTech `.Music` / `.Template` binary file completely cleanly.
 pub fn parse_music_file(path: &Path) -> Result<LoadedMusicPackage, String> {
     parse_music_file_internal(path, true)
 }
 
-/// Parses a Piangutec `.Music` / `.Template` binary directly from in-memory bytes (for WebAssembly / fixtures).
+/// Parses a PiangoTech `.Music` / `.Template` binary directly from in-memory bytes (for WebAssembly / fixtures).
 pub fn parse_music_bytes(
     file_name: &str,
     file_path: &str,
@@ -1912,7 +1912,7 @@ fn parse_music_bytes_internal(
     })
 }
 
-/// Parses a standalone Piangutec `.Instrument` binary file into a playable `LoadedInstrument`.
+/// Parses a standalone PiangoTech `.Instrument` binary file into a playable `LoadedInstrument`.
 pub fn parse_instrument_file(path: &Path, index: usize) -> Result<LoadedInstrument, String> {
     let data = std::fs::read(path)
         .map_err(|e| format!("Failed to read '{}': {}", path.display(), e))?;
@@ -1923,7 +1923,7 @@ pub fn parse_instrument_file(path: &Path, index: usize) -> Result<LoadedInstrume
     parse_instrument_bytes(file_name, &data, index)
 }
 
-/// Parses a standalone Piangutec `.Instrument` binary directly from in-memory bytes.
+/// Parses a standalone PiangoTech `.Instrument` binary directly from in-memory bytes.
 pub fn parse_instrument_bytes(
     file_name: &str,
     data: &[u8],
@@ -4374,6 +4374,38 @@ impl MusicStudioArrangerEngine {
         self.track_instrument_overrides = [None; 8];
     }
 
+    pub fn clear_imported_instruments_and_reset(&mut self) {
+        if !self.user_imported_instruments.is_empty() {
+            let imported_names: Vec<String> = self
+                .user_imported_instruments
+                .iter()
+                .map(|i| i.name.clone())
+                .collect();
+            self.user_imported_instruments.clear();
+            if let Some(pkg) = self.package.as_ref() {
+                let mut next_pkg = (**pkg).clone();
+                next_pkg
+                    .instruments
+                    .retain(|inst| !imported_names.iter().any(|n| n == &inst.name));
+                for (idx, inst) in next_pkg.instruments.iter_mut().enumerate() {
+                    inst.index = idx;
+                }
+                if self.default_upper1_instrument >= next_pkg.instruments.len() {
+                    self.default_upper1_instrument = next_pkg
+                        .instruments
+                        .iter()
+                        .find(|inst| {
+                            !inst.is_drumkit && inst.zones.iter().any(|z| !z.pcm_l.is_empty())
+                        })
+                        .map(|inst| inst.index)
+                        .unwrap_or(0);
+                }
+                self.package = Some(Arc::new(next_pkg));
+            }
+        }
+        self.reset_instruments();
+    }
+
     pub fn apply_ots(&mut self, ots_index: usize) {
         let Some(ref pkg) = self.package else {
             return;
@@ -4874,7 +4906,7 @@ impl MusicStudioArrangerEngine {
             return;
         }
 
-        // Advance rhythm sequencer if active (Piangutec clock = 500 ticks per quarter-note beat)
+        // Advance rhythm sequencer if active (PiangoTech clock = 500 ticks per quarter-note beat)
         if self.rhythm_playing && self.package.is_some() {
             let ticks_per_block =
                 (frames as f64) * (self.bpm as f64 / 60.0) * 500.0 / (self.sr as f64);

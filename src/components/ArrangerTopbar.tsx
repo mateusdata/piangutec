@@ -10,6 +10,7 @@ import {
   MoreVertical,
   Plus,
   Settings2,
+  Video,
   Volume2,
   X,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import type {
   MidiPortInfo,
   MusicPackageEntry,
   MusicStyleSummary,
+  RecordingMode,
 } from "../types/engine";
 
 export type LibraryFormatFilter = "all" | "music" | "sty";
@@ -69,7 +71,13 @@ export interface ArrangerTopbarProps {
   recordingBusy?: boolean;
   recordingElapsedSecs?: number;
   recordingMicActive?: boolean;
+  recordingMode?: RecordingMode;
+  onRecordingModeChange?: (mode: RecordingMode) => void;
   onToggleRecording?: () => void;
+  globalShortcutsSupported?: boolean;
+  globalShortcutsEnabled?: boolean;
+  globalShortcutsBusy?: boolean;
+  onToggleGlobalShortcuts?: (enabled: boolean) => void;
 }
 
 const FORMAT_FILTER_OPTIONS: { id: LibraryFormatFilter; label: string }[] = [
@@ -147,7 +155,13 @@ export function ArrangerTopbar({
   recordingBusy = false,
   recordingElapsedSecs = 0,
   recordingMicActive = false,
+  recordingMode = "audio",
+  onRecordingModeChange,
   onToggleRecording,
+  globalShortcutsSupported = false,
+  globalShortcutsEnabled = false,
+  globalShortcutsBusy = false,
+  onToggleGlobalShortcuts,
 }: ArrangerTopbarProps) {
   const webBuffer = telemetry?.web_audio_buffer;
   const observedWebBuffer = telemetry?.buffer_size || 128;
@@ -235,13 +249,13 @@ export function ArrangerTopbar({
   const activeStyleLabel =
     styles[activeStyleIndex]?.name ||
     packageOptions.find((opt) => opt.value === activePackagePath)?.label ||
-    "Piangutec";
+    "PiangoTech";
 
   return (
     <header className={`topbar${mobileMenuOpen ? " mobile-drawer-open" : ""}`}>
       <div className="mobile-topbar-bar">
         <div className="mobile-topbar-left">
-          <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
+          <div className="brand-badge" title="PiangoTech" aria-label="PiangoTech">
             PT
           </div>
           <span className="mobile-topbar-title" title={activeStyleLabel}>
@@ -309,7 +323,7 @@ export function ArrangerTopbar({
 
       <div className={`topbar-controls-host${mobileMenuOpen ? " open" : ""}`}>
         <div className="mobile-drawer-header">
-          <span>Opções — Piangutec</span>
+          <span>Opções — PiangoTech</span>
           <button
             type="button"
             className="btn btn-xs mobile-drawer-close"
@@ -320,7 +334,7 @@ export function ArrangerTopbar({
           </button>
         </div>
         <div className="topbar-start-group">
-        <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
+        <div className="brand-badge" title="PiangoTech" aria-label="PiangoTech">
           PT
         </div>
 
@@ -499,6 +513,23 @@ export function ArrangerTopbar({
                 </div>
               </>
             )}
+            {globalShortcutsSupported && onToggleGlobalShortcuts && (
+              <>
+                <div className="tools-menu-divider" />
+                <label
+                  className="tools-menu-checkbox"
+                  title="Permite usar F1–F12 e 1–4 mesmo quando outra janela estiver em foco (desativado por padrão)"
+                >
+                  <input
+                    type="checkbox"
+                    checked={globalShortcutsEnabled}
+                    disabled={globalShortcutsBusy}
+                    onChange={(e) => onToggleGlobalShortcuts(e.target.checked)}
+                  />
+                  <span>Atalhos globais (fora da janela)</span>
+                </label>
+              </>
+            )}
             <div className="tools-menu-divider" />
             <button type="button" className="btn" onClick={onOpenLogs}>Logs</button>
             <button type="button" className="btn" disabled={toolsBusy} onClick={onResetInstruments}>Resetar timbres</button>
@@ -624,31 +655,51 @@ export function ArrangerTopbar({
 
       <div className="telemetry-strip">
         {onToggleRecording && (
-          <button
-            type="button"
-            className={`meter-pill rec-pill-btn${isRecording ? " recording" : ""}`}
-            disabled={recordingBusy}
-            aria-label={isRecording ? "Parar gravação" : "Iniciar gravação"}
-            aria-pressed={isRecording}
-            title={
-              isRecording
-                ? `Parar gravação (Alt+R)${recordingMicActive ? " • Áudio + Mic" : " • Somente áudio interno"}`
-                : "Gravar áudio interno + microfone (Alt+R)"
-            }
-            onClick={onToggleRecording}
-          >
-            <span className="rec-dot" aria-hidden="true" />
-            <span className="rec-label">
-              {isRecording
-                ? `${String(Math.floor(recordingElapsedSecs / 60)).padStart(2, "0")}:${String(
-                    Math.floor(recordingElapsedSecs % 60),
-                  ).padStart(2, "0")}`
-                : "REC"}
-            </span>
-            {isRecording && recordingMicActive && (
-              <Mic size={11} className="rec-mic-icon" aria-hidden="true" />
+          <div className="rec-control-group" role="group" aria-label="Controles de gravação">
+            {onRecordingModeChange && (
+              <select
+                aria-label="Formato de gravação"
+                className="studio-select studio-select-sm rec-mode-select"
+                disabled={isRecording || recordingBusy}
+                value={recordingMode}
+                onChange={(e) => onRecordingModeChange(e.target.value as RecordingMode)}
+                title="Escolher entre gravação somente Áudio ou Vídeo MP4 com câmera"
+              >
+                <option value="audio">Áudio</option>
+                <option value="video">MP4</option>
+              </select>
             )}
-          </button>
+            <button
+              type="button"
+              className={`meter-pill rec-pill-btn${isRecording ? " recording" : ""}`}
+              disabled={recordingBusy}
+              aria-label={isRecording ? "Parar gravação" : "Iniciar gravação"}
+              aria-pressed={isRecording}
+              title={
+                isRecording
+                  ? `Parar gravação (Alt+R)${recordingMicActive ? " • Áudio + Mic" : " • Somente áudio interno"}`
+                  : recordingMode === "video"
+                    ? "Gravar vídeo MP4 (câmera padrão + áudio interno + microfone) (Alt+R)"
+                    : "Gravar áudio interno + microfone (Alt+R)"
+              }
+              onClick={onToggleRecording}
+            >
+              <span className="rec-dot" aria-hidden="true" />
+              {recordingMode === "video" && (
+                <Video size={11} className="rec-cam-icon" aria-hidden="true" />
+              )}
+              <span className="rec-label">
+                {isRecording
+                  ? `${String(Math.floor(recordingElapsedSecs / 60)).padStart(2, "0")}:${String(
+                      Math.floor(recordingElapsedSecs % 60),
+                    ).padStart(2, "0")}`
+                  : "REC"}
+              </span>
+              {isRecording && recordingMicActive && (
+                <Mic size={11} className="rec-mic-icon" aria-hidden="true" />
+              )}
+            </button>
+          </div>
         )}
 
         <div className="meter-pill volume-pill" role="group" aria-label="Master Volume Controls">

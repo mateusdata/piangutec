@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FolderOpen, Mic, MicOff, Play, Square, X } from "lucide-react";
+import { Download, FolderOpen, Mic, MicOff, Play, Square, Video, VideoOff, X } from "lucide-react";
 import type { AudioRecordingResult } from "../types/engine";
 import { triggerBrowserDownload } from "../services/webAudioRecorder";
 
@@ -45,6 +45,7 @@ export function RecordingToast({
 
   if (!result) return null;
 
+  const isVideo = result.mode === "video" || result.file_name.toLowerCase().endsWith(".mp4");
   const sizeText = formatSize(result.size_bytes);
   const metaParts = [
     formatDuration(result.duration_secs),
@@ -74,7 +75,7 @@ export function RecordingToast({
       aria-label="Gravação concluída"
     >
       <div className="rec-toast-header">
-        <span className="rec-toast-title">Gravação salva</span>
+        <span className="rec-toast-title">{isVideo ? "Vídeo MP4 salvo" : "Gravação salva"}</span>
         <button
           type="button"
           className="rec-toast-close"
@@ -91,17 +92,32 @@ export function RecordingToast({
 
       <div className="rec-toast-meta">
         <span>{metaParts.join(" • ")}</span>
-        <span
-          className={`rec-toast-mic ${result.mic_active ? "on" : "off"}`}
-          title={
-            result.mic_active
-              ? `Áudio interno + ${result.mic_name ?? "Microfone"}`
-              : "Somente áudio interno (microfone indisponível)"
-          }
-        >
-          {result.mic_active ? <Mic size={11} /> : <MicOff size={11} />}
-          {result.mic_active ? "Mic" : "Sem mic"}
-        </span>
+        <div className="rec-toast-badges">
+          {isVideo && (
+            <span
+              className={`rec-toast-mic ${result.camera_active ? "on" : "off"}`}
+              title={
+                result.camera_active
+                  ? `Câmera: ${result.camera_name ?? "Câmera padrão"}`
+                  : "Gravado com tela escura (sem câmera)"
+              }
+            >
+              {result.camera_active ? <Video size={11} /> : <VideoOff size={11} />}
+              {result.camera_active ? "Cam" : "Tela escura"}
+            </span>
+          )}
+          <span
+            className={`rec-toast-mic ${result.mic_active ? "on" : "off"}`}
+            title={
+              result.mic_active
+                ? `Áudio interno + ${result.mic_name ?? "Microfone"}`
+                : "Somente áudio interno (microfone indisponível)"
+            }
+          >
+            {result.mic_active ? <Mic size={11} /> : <MicOff size={11} />}
+            {result.mic_active ? "Mic" : "Sem mic"}
+          </span>
+        </div>
       </div>
 
       <div className="rec-toast-actions">

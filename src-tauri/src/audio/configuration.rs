@@ -70,6 +70,61 @@ pub(super) fn default_configuration_path() -> PathBuf {
     root.join("piano-tect-tauri/current-setup.json")
 }
 
+pub(super) fn imported_instruments_dir() -> PathBuf {
+    let root = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
+        .unwrap_or_else(|| PathBuf::from("."));
+    root.join("PiangoTech").join("imported_instruments")
+}
+
+pub(super) fn persist_imported_instrument_file(source: &Path) -> Result<PathBuf, String> {
+    let dir = imported_instruments_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Não foi possível criar pasta de timbres importados: {e}"))?;
+    let file_name = source
+        .file_name()
+        .ok_or_else(|| "Caminho de instrumento inválido.".to_string())?;
+    let dest = dir.join(file_name);
+    let same_file = std::fs::canonicalize(source)
+        .ok()
+        .zip(std::fs::canonicalize(&dest).ok())
+        .map(|(a, b)| a == b)
+        .unwrap_or(false);
+    if !same_file {
+        std::fs::copy(source, &dest)
+            .map_err(|e| format!("Não foi possível salvar timbre importado em {}: {e}", dest.display()))?;
+    }
+    Ok(dest)
+}
+
+pub(super) fn list_persisted_instrument_files() -> Vec<PathBuf> {
+    let dir = imported_instruments_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+    files.sort();
+    files
+}
+
+pub(super) fn clear_persisted_instrument_files() {
+    let dir = imported_instruments_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_file() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
 pub(super) fn read(path: &Path) -> Result<Option<SavedConfiguration>, String> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,

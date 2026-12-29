@@ -571,7 +571,7 @@ export function AndroidApp() {
     void engineClient.noteOff(note).catch(() => {});
   }, []);
 
-  const headerTitle = activeStyle?.name || arranger.file_name || "Piangutec";
+  const headerTitle = activeStyle?.name || arranger.file_name || "PiangoTech";
 
   const renderVelocityControls = () => (
     <div className="and-vel-box">
@@ -1093,9 +1093,9 @@ export function AndroidApp() {
       {drawerOpen && (
         <>
           <div className="and-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-          <aside className="and-drawer" aria-label="Opções do Piangutec">
+          <aside className="and-drawer" aria-label="Opções do PiangoTech">
             <div className="and-drawer-header">
-              <span>Piangutec</span>
+              <span>PiangoTech</span>
               <button
                 type="button"
                 className="and-btn and-btn-icon"

@@ -3,6 +3,8 @@ import workletUrl from "../audio/musicStudioWorklet.ts?worker&url";
 import type {
   AudioRecordingResult,
   AudioRecordingStatus,
+  CameraDeviceInfo,
+  CameraPreviewStatus,
   CleanupReport,
   DuplicateScan,
   EngineParams,
@@ -16,7 +18,7 @@ import type {
   MusicPackageSummary,
   PresetData,
 } from "../types/engine";
-import { WebAudioRecorder } from "./webAudioRecorder";
+import { WebAudioRecorder, WebVideoRecorder } from "./webAudioRecorder";
 import {
   discoverKontaktBundlesInFiles,
   extractRootFolderName,
@@ -162,6 +164,7 @@ export class WebEngineAdapter {
   private musicLibrary = new Map<string, StoredWebEntry>();
   private importedFolders = new Map<WebFolderMode, RuntimeWebFolder>();
   private audioRecorder = new WebAudioRecorder();
+  private videoRecorder = new WebVideoRecorder();
   private configurationRestore: Promise<void> | null = null;
   private folderRestore: Promise<RestoredWebFolders> | null = null;
   private folderQueue = Promise.resolve();
@@ -572,7 +575,7 @@ export class WebEngineAdapter {
     await this.ensureReady();
     const sr = this.ctx?.sampleRate ?? 48000;
     const buffer = await this.rpc<ArrayBuffer>("export_demo_wav_bytes", { sampleRate: sr });
-    const outName = filename || "piano-tect-demo.wav";
+    const outName = filename || "PiangoTech-demo.wav";
     triggerWavDownload(buffer, outName);
     return outName;
   }
@@ -1340,5 +1343,41 @@ export class WebEngineAdapter {
 
   getAudioRecordingStatus(): AudioRecordingStatus {
     return this.audioRecorder.getStatus();
+  }
+
+  async startVideoRecording(): Promise<AudioRecordingStatus> {
+    await this.ensureReady();
+    if (!this.ctx || !this.node) {
+      throw new Error("Motor de áudio Web não inicializado.");
+    }
+    return this.videoRecorder.start(this.ctx, this.node);
+  }
+
+  async stopVideoRecording(): Promise<AudioRecordingResult> {
+    return this.videoRecorder.stop();
+  }
+
+  async startCameraPreview(): Promise<CameraPreviewStatus> {
+    return this.videoRecorder.startPreview();
+  }
+
+  async stopCameraPreview(): Promise<CameraPreviewStatus> {
+    return this.videoRecorder.stopPreview();
+  }
+
+  getCameraPreviewStatus(): CameraPreviewStatus {
+    return this.videoRecorder.getPreviewStatus();
+  }
+
+  async listCameraDevices(): Promise<CameraDeviceInfo[]> {
+    return this.videoRecorder.listCameras();
+  }
+
+  async selectCameraDevice(cameraId: string | null): Promise<CameraPreviewStatus> {
+    return this.videoRecorder.selectCamera(cameraId);
+  }
+
+  getWebCameraStream(): MediaStream | null {
+    return this.videoRecorder.getCameraStream();
   }
 }

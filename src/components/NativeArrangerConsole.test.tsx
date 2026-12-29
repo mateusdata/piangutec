@@ -118,7 +118,7 @@ describe("NativeArrangerConsole (100% HTML/CSS PSR-SX900)", () => {
     expect(container.querySelectorAll("img").length).toBe(0);
     expect(screen.getByLabelText("Caixa de som left")).toBeInTheDocument();
     expect(screen.getByLabelText("Caixa de som right")).toBeInTheDocument();
-    expect(screen.getByLabelText("Piangutec")).toBeInTheDocument();
+    expect(screen.getByLabelText("PiangoTech")).toBeInTheDocument();
     expect(screen.queryByLabelText("SOBAT ORG")).not.toBeInTheDocument();
     expect(screen.getByLabelText("PT-SX900")).toBeInTheDocument();
     expect(screen.getByTestId("style-control-strip")).toBeInTheDocument();

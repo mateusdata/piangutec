@@ -1,4 +1,4 @@
-# Piangutec
+# PiangoTech
 
 Teclado arranjador e piano virtual desenvolvido com **Tauri 2**, **Rust**, **React** e **TypeScript**, com suporte a **Linux**, **Windows** (WASAPI e **ASIO** de baixa latência) e **Web**.
 
@@ -71,13 +71,13 @@ npm run dev
 ```bash
 npm run tauri build -- --bundles deb
 ```
-Saída: `target/release/bundle/deb/Piangutec_<versao>_amd64.deb`
+Saída: `target/release/bundle/deb/PiangoTech_<versao>_amd64.deb`
 
 ### Build para Windows (`.exe` NSIS)
 ```bash
 npm run tauri build -- --bundles nsis
 ```
-Saída: `target/release/bundle/nsis/Piangutec_<versao>_x64-setup.exe`
+Saída: `target/release/bundle/nsis/PiangoTech_<versao>_x64-setup.exe`
 
 *(No Windows com suporte ASIO, configure `CPAL_ASIO_DIR` apontando para o Steinberg ASIO SDK e `LIBCLANG_PATH` para o LLVM — também automatizado no workflow `.github/workflows/windows-nsis.yml`.)*
 

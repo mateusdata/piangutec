@@ -1,20 +1,24 @@
 pub mod audio;
 pub mod commands;
+pub mod global_shortcuts;
 pub use music_studio_core::{
     contracts, effects, instruments, kontakt, midi, music_studio, presets, soundfont,
     style_library, synthesis, yamaha_sty,
 };
 
 use audio::AudioEngineManager;
+use global_shortcuts::GlobalShortcutsManager;
 use std::sync::Arc;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = Arc::new(AudioEngineManager::start());
+    let global_shortcuts = Arc::new(GlobalShortcutsManager::new());
 
     tauri::Builder::default()
         .manage(engine)
+        .manage(global_shortcuts)
         .setup(|app| {
             app.state::<Arc<AudioEngineManager>>()
                 .inner()
@@ -99,6 +103,15 @@ pub fn run() {
             commands::start_audio_recording,
             commands::stop_audio_recording,
             commands::get_audio_recording_status,
+            commands::start_video_recording,
+            commands::stop_video_recording,
+            commands::start_camera_preview,
+            commands::stop_camera_preview,
+            commands::get_camera_preview_status,
+            commands::list_camera_devices,
+            commands::select_camera_device,
+            commands::get_global_shortcuts_status,
+            commands::set_global_shortcuts_enabled,
             commands::reveal_recording_in_folder,
             commands::open_recording_file,
             commands::import_package_bytes,
@@ -106,5 +119,5 @@ pub fn run() {
             commands::list_imported_packages,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Piangutec application");
+        .expect("error while running PiangoTech application");
 }

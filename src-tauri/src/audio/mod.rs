@@ -1,7 +1,9 @@
 mod configuration;
 pub mod recorder;
+pub mod video_recorder;
 
 pub use recorder::{AudioRecordingResult, AudioRecordingStatus};
+pub use video_recorder::{CameraDeviceInfo, CameraPreviewStatus};
 
 use crate::contracts::{
     EngineParams, EngineSnapshot, EngineTelemetry, InstrumentModel, MidiCcMapping, MidiConfig,
@@ -165,6 +167,7 @@ pub struct SharedAudioState {
     pub active_soundfont_path: RwLock<Option<PathBuf>>,
     pub user_imported_instruments: RwLock<Vec<LoadedInstrument>>,
     pub recorder: Arc<recorder::AudioRecorder>,
+    pub video_recorder: Arc<video_recorder::VideoRecorder>,
 }
 
 pub struct AudioEngineManager {
@@ -561,7 +564,8 @@ fn process_audio_command(
             dynamic_summary_dirty = true;
         }
         AudioCommand::ResetArrangerInstruments(reply) => {
-            arranger.reset_instruments();
+            arranger.clear_imported_instruments_and_reset();
+            *shared.active_music_package.write() = arranger.package.clone();
             let summary = arranger.summary();
             *shared.arranger_summary.write() = summary.clone();
             let _ = reply.send(summary);
@@ -647,6 +651,7 @@ impl AudioEngineManager {
             active_soundfont_path: RwLock::new(None),
             user_imported_instruments: RwLock::new(Vec::new()),
             recorder: Arc::new(recorder::AudioRecorder::new()),
+            video_recorder: Arc::new(video_recorder::VideoRecorder::new()),
         });
 
         let keep_alive = Arc::new(AtomicBool::new(true));
@@ -720,7 +725,37 @@ impl AudioEngineManager {
         });
     }
 
+    fn load_persisted_imported_instruments(&self) {
+        let files = configuration::list_persisted_instrument_files();
+        if files.is_empty() {
+            return;
+        }
+        let mut loaded = Vec::new();
+        let mut sources = Vec::new();
+        for (idx, path) in files.into_iter().enumerate() {
+            if let Ok(parsed) = parse_instrument_file(&path, idx) {
+                if !loaded.iter().any(|existing: &LoadedInstrument| existing.name == parsed.name) {
+                    sources.push((path, parsed.name.clone()));
+                    loaded.push(parsed);
+                }
+            }
+        }
+        if !loaded.is_empty() {
+            let mut user_list = self.shared.user_imported_instruments.write();
+            let mut src_list = self.imported_sources.write();
+            for (inst, src) in loaded.into_iter().zip(sources.into_iter()) {
+                if !user_list.iter().any(|u| u.name == inst.name) {
+                    user_list.push(inst);
+                }
+                if !src_list.iter().any(|(_, n)| n == &src.1) {
+                    src_list.push(src);
+                }
+            }
+        }
+    }
+
     fn initialize_assets(&self, revision: u64) -> Result<(), String> {
+        self.load_persisted_imported_instruments();
         if let Some(setup) = configuration::read(&self.configuration_path)? {
             return self.restore_configuration(setup, revision);
         }
@@ -745,6 +780,9 @@ impl AudioEngineManager {
     pub fn reset_arranger_instruments(&self) -> MusicPackageSummary {
         let _operation = self.operation_lock.lock();
         self.asset_revision.fetch_add(1, Ordering::SeqCst);
+        configuration::clear_persisted_instrument_files();
+        self.shared.user_imported_instruments.write().clear();
+        self.imported_sources.write().clear();
         let (reply, response) = mpsc::channel();
         if self.cmd_tx.lock().send(AudioCommand::ResetArrangerInstruments(reply)).is_ok() {
             if let Ok(summary) = response.recv_timeout(std::time::Duration::from_secs(2)) { return summary; }
@@ -861,12 +899,28 @@ impl AudioEngineManager {
         if self.asset_revision.load(Ordering::SeqCst) != revision { return Ok(()); }
         let instrument = self.shared.instruments.read().iter().find(|instrument| instrument.id == setup.instrument_id)
             .cloned().ok_or_else(|| format!("Saved instrument not found: {}", setup.instrument_id))?;
-        *self.shared.user_imported_instruments.write() = imports.clone();
-        *self.imported_sources.write() = setup.imports.iter().map(|(asset, name)| (asset.path.clone(), name.clone())).collect();
+        let mut merged_user_imports = imports.clone();
+        for persisted in self.shared.user_imported_instruments.read().iter() {
+            if !merged_user_imports.iter().any(|u| u.name == persisted.name) {
+                merged_user_imports.push(persisted.clone());
+            }
+        }
+        *self.shared.user_imported_instruments.write() = merged_user_imports.clone();
+        let mut merged_sources: Vec<(PathBuf, String)> = setup
+            .imports
+            .iter()
+            .map(|(asset, name)| (asset.path.clone(), name.clone()))
+            .collect();
+        for src in self.imported_sources.read().iter() {
+            if !merged_sources.iter().any(|(_, n)| n == &src.1) {
+                merged_sources.push(src.clone());
+            }
+        }
+        *self.imported_sources.write() = merged_sources;
         *self.shared.active_soundfont_path.write() = setup.soundfont.as_ref().map(|asset| asset.path.clone());
         self.package_uses_soundfont.store(setup.package_uses_soundfont, Ordering::Relaxed);
         if let Some(package) = package { self.commit_loaded_package_locked(package); }
-        for imported in imports {
+        for imported in merged_user_imports {
             let _ = self.cmd_tx.lock().send(AudioCommand::ImportInstrument { instrument: Box::new(imported), assign_upper1: false });
         }
         *self.shared.params.write() = setup.params.clone();
@@ -2052,11 +2106,13 @@ impl AudioEngineManager {
             .map(|p| p.instruments.len())
             .unwrap_or(0);
         let parsed = parse_instrument_file(path, next_idx)?;
+        let stored_path = configuration::persist_imported_instrument_file(path)
+            .unwrap_or_else(|_| path.clone());
         let _operation = self.operation_lock.lock();
         {
             let mut sources = self.imported_sources.write();
             sources.retain(|(_, name)| name != &parsed.name);
-            sources.push((path.clone(), parsed.name.clone()));
+            sources.push((stored_path, parsed.name.clone()));
         }
 
         {
@@ -2559,11 +2615,45 @@ impl AudioEngineManager {
     }
 
     pub fn stop_audio_recording(&self) -> Result<AudioRecordingResult, String> {
+        if self.shared.video_recorder.is_recording() {
+            return self.shared.video_recorder.stop_recording(&self.shared.recorder);
+        }
         self.shared.recorder.stop()
     }
 
     pub fn get_audio_recording_status(&self) -> AudioRecordingStatus {
-        self.shared.recorder.status()
+        self.shared.video_recorder.recording_status(&self.shared.recorder)
+    }
+
+    pub fn start_video_recording(&self, output_dir: PathBuf) -> Result<AudioRecordingStatus, String> {
+        let sr = self.shared.telemetry.read().sample_rate.max(44100);
+        self.shared
+            .video_recorder
+            .start_recording(output_dir, &self.shared.recorder, sr)
+    }
+
+    pub fn stop_video_recording(&self) -> Result<AudioRecordingResult, String> {
+        self.shared.video_recorder.stop_recording(&self.shared.recorder)
+    }
+
+    pub fn start_camera_preview(&self) -> CameraPreviewStatus {
+        self.shared.video_recorder.start_preview()
+    }
+
+    pub fn stop_camera_preview(&self) -> CameraPreviewStatus {
+        self.shared.video_recorder.stop_preview()
+    }
+
+    pub fn get_camera_preview_status(&self) -> CameraPreviewStatus {
+        self.shared.video_recorder.preview_status()
+    }
+
+    pub fn list_camera_devices(&self) -> Vec<CameraDeviceInfo> {
+        self.shared.video_recorder.list_cameras()
+    }
+
+    pub fn select_camera_device(&self, camera_id: Option<String>) -> CameraPreviewStatus {
+        self.shared.video_recorder.select_camera(camera_id)
     }
 }
 

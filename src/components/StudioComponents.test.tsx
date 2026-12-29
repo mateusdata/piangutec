@@ -425,7 +425,7 @@ describe("Studio UI components", () => {
     expect(screen.queryByTestId("save-preset-popover")).not.toBeInTheDocument();
   });
 
-  it("renders slim Piangutec Arranger in App and wires custom .Music import & searchable voices", async () => {
+  it("renders slim PiangoTech Arranger in App and wires custom .Music import & searchable voices", async () => {
     vi.spyOn(engineClient, "isTauri").mockReturnValue(true);
     vi.spyOn(engineClient, "listMusicPackages").mockResolvedValue([
       {

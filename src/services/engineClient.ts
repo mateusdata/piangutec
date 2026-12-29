@@ -3,11 +3,14 @@ import type {
   AudioDriverStatus,
   AudioRecordingResult,
   AudioRecordingStatus,
+  CameraDeviceInfo,
+  CameraPreviewStatus,
   CleanupReport,
   DuplicateScan,
   EngineParams,
   EngineSnapshot,
   EngineTelemetry,
+  GlobalShortcutsStatus,
   ImportedFolderResult,
   MidiConfig,
   MidiPortInfo,
@@ -470,6 +473,84 @@ export const engineClient = {
       return invoke<AudioRecordingStatus>("get_audio_recording_status");
     }
     return getWebAdapter().getAudioRecordingStatus();
+  },
+
+  async startVideoRecording(): Promise<AudioRecordingStatus> {
+    if (this.isTauri()) {
+      return invoke<AudioRecordingStatus>("start_video_recording");
+    }
+    return getWebAdapter().startVideoRecording();
+  },
+
+  async stopVideoRecording(): Promise<AudioRecordingResult> {
+    if (this.isTauri()) {
+      return invoke<AudioRecordingResult>("stop_video_recording");
+    }
+    return getWebAdapter().stopVideoRecording();
+  },
+
+  async startCameraPreview(): Promise<CameraPreviewStatus> {
+    if (this.isTauri()) {
+      return invoke<CameraPreviewStatus>("start_camera_preview");
+    }
+    return getWebAdapter().startCameraPreview();
+  },
+
+  async stopCameraPreview(): Promise<CameraPreviewStatus> {
+    if (this.isTauri()) {
+      return invoke<CameraPreviewStatus>("stop_camera_preview");
+    }
+    return getWebAdapter().stopCameraPreview();
+  },
+
+  async getCameraPreviewStatus(): Promise<CameraPreviewStatus> {
+    if (this.isTauri()) {
+      return invoke<CameraPreviewStatus>("get_camera_preview_status");
+    }
+    return getWebAdapter().getCameraPreviewStatus();
+  },
+
+  async listCameraDevices(): Promise<CameraDeviceInfo[]> {
+    if (this.isTauri()) {
+      return invoke<CameraDeviceInfo[]>("list_camera_devices");
+    }
+    return getWebAdapter().listCameraDevices();
+  },
+
+  async selectCameraDevice(cameraId: string | null): Promise<CameraPreviewStatus> {
+    if (this.isTauri()) {
+      return invoke<CameraPreviewStatus>("select_camera_device", { cameraId });
+    }
+    return getWebAdapter().selectCameraDevice(cameraId);
+  },
+
+  async getGlobalShortcutsStatus(): Promise<GlobalShortcutsStatus> {
+    if (this.isTauri()) {
+      return invoke<GlobalShortcutsStatus>("get_global_shortcuts_status");
+    }
+    return {
+      enabled: false,
+      supported: false,
+      backend: "web",
+      note: null,
+    };
+  },
+
+  async setGlobalShortcutsEnabled(enabled: boolean): Promise<GlobalShortcutsStatus> {
+    if (this.isTauri()) {
+      return invoke<GlobalShortcutsStatus>("set_global_shortcuts_enabled", { enabled });
+    }
+    return {
+      enabled: false,
+      supported: false,
+      backend: "web",
+      note: "Atalhos globais disponíveis apenas no aplicativo Desktop.",
+    };
+  },
+
+  getWebCameraStream(): MediaStream | null {
+    if (this.isTauri()) return null;
+    return getWebAdapter().getWebCameraStream();
   },
 
   async revealRecordingInFolder(path: string): Promise<void> {

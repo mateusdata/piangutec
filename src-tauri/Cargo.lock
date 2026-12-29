@@ -2663,7 +2663,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "piano-tect-tauri"
+name = "piangotech"
 version = "0.1.0"
 dependencies = [
  "cpal",

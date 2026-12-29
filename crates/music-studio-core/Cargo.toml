@@ -2,7 +2,7 @@
 name = "music-studio-core"
 version = "0.1.0"
 edition = "2021"
-description = "Portable DSP, arranger, synthesizer, MIDI, SoundFont, .Music, .STY, and NKM/NKI core for Piangutec"
+description = "Portable DSP, arranger, synthesizer, MIDI, SoundFont, .Music, .STY, and NKM/NKI core for PiangoTech"
 
 [features]
 default = []

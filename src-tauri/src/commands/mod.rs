@@ -143,7 +143,7 @@ pub async fn export_demo_wav(
 ) -> Result<String, String> {
     let engine = Arc::clone(engine.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let fname = filename.unwrap_or_else(|| "piano-tect-demo.wav".to_string());
+        let fname = filename.unwrap_or_else(|| "PiangoTech-demo.wav".to_string());
         let path = std::env::temp_dir().join(fname);
         engine.export_demo_wav(PathBuf::from(path))
     })
@@ -225,7 +225,7 @@ pub async fn pick_music_package_dialog(
         .arg("--title=Selecionar Ritmo / Pacote .Music ou .STY")
         .arg(format!("--filename={}", default_dir))
         .arg("--file-filter=Ritmos (*.Music *.Template *.sty *.prs *.sst *.bcs) | *.Music *.music *.Template *.template *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
-        .arg("--file-filter=Piangutec (*.Music *.Template) | *.Music *.music *.Template *.template")
+        .arg("--file-filter=PiangoTech (*.Music *.Template) | *.Music *.music *.Template *.template")
         .arg("--file-filter=Yamaha Style (*.sty *.prs *.sst *.bcs) | *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
         .arg("--file-filter=Todos os arquivos | *")
         .output()
@@ -431,7 +431,7 @@ pub async fn pick_instrument_dialog(
             .arg("--separator=\n")
             .arg("--title=Selecionar Timbre (.Instrument)")
             .arg(format!("--filename={}", default_dir))
-            .arg("--file-filter=Piangutec Instrument (*.Instrument) | *.Instrument *.instrument")
+            .arg("--file-filter=PiangoTech Instrument (*.Instrument) | *.Instrument *.instrument")
             .arg("--file-filter=Todos os arquivos | *")
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {}", e))?;
@@ -754,8 +754,11 @@ pub fn toggle_fullscreen(window: tauri::WebviewWindow) -> Result<bool, String> {
 pub fn exit_application(
     app: tauri::AppHandle,
     engine: State<'_, Arc<AudioEngineManager>>,
+    global_shortcuts: State<'_, Arc<crate::global_shortcuts::GlobalShortcutsManager>>,
 ) {
+    global_shortcuts.stop();
     let _ = engine.stop_audio_recording();
+    let _ = engine.stop_camera_preview();
     let _ = engine.set_arranger_transport(false, None, None, None, None);
     engine.all_notes_off();
     app.exit(0);
@@ -937,6 +940,96 @@ pub fn get_audio_recording_status(
     engine: State<'_, Arc<AudioEngineManager>>,
 ) -> crate::audio::AudioRecordingStatus {
     engine.get_audio_recording_status()
+}
+
+#[tauri::command]
+pub async fn start_video_recording(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::AudioRecordingStatus, String> {
+    let downloads_dir = app
+        .path()
+        .download_dir()
+        .unwrap_or_else(|_| crate::audio::recorder::fallback_downloads_dir());
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.start_video_recording(downloads_dir))
+        .await
+        .map_err(|e| format!("Falha ao iniciar gravação de vídeo: {e}"))?
+}
+
+#[tauri::command]
+pub async fn stop_video_recording(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::AudioRecordingResult, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.stop_video_recording())
+        .await
+        .map_err(|e| format!("Falha ao finalizar gravação de vídeo: {e}"))?
+}
+
+#[tauri::command]
+pub async fn start_camera_preview(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::CameraPreviewStatus, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.start_camera_preview())
+        .await
+        .map_err(|e| format!("Falha ao iniciar preview da câmera: {e}"))
+}
+
+#[tauri::command]
+pub async fn stop_camera_preview(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<crate::audio::CameraPreviewStatus, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.stop_camera_preview())
+        .await
+        .map_err(|e| format!("Falha ao parar preview da câmera: {e}"))
+}
+
+#[tauri::command]
+pub fn get_camera_preview_status(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> crate::audio::CameraPreviewStatus {
+    engine.get_camera_preview_status()
+}
+
+#[tauri::command]
+pub async fn list_camera_devices(
+    engine: State<'_, Arc<AudioEngineManager>>,
+) -> Result<Vec<crate::audio::CameraDeviceInfo>, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.list_camera_devices())
+        .await
+        .map_err(|e| format!("Falha ao listar câmeras: {e}"))
+}
+
+#[tauri::command]
+pub async fn select_camera_device(
+    engine: State<'_, Arc<AudioEngineManager>>,
+    camera_id: Option<String>,
+) -> Result<crate::audio::CameraPreviewStatus, String> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.select_camera_device(camera_id))
+        .await
+        .map_err(|e| format!("Falha ao selecionar câmera: {e}"))
+}
+
+#[tauri::command]
+pub fn get_global_shortcuts_status(
+    global_shortcuts: State<'_, Arc<crate::global_shortcuts::GlobalShortcutsManager>>,
+) -> crate::global_shortcuts::GlobalShortcutsStatus {
+    global_shortcuts.status()
+}
+
+#[tauri::command]
+pub fn set_global_shortcuts_enabled(
+    app: tauri::AppHandle,
+    engine: State<'_, Arc<AudioEngineManager>>,
+    global_shortcuts: State<'_, Arc<crate::global_shortcuts::GlobalShortcutsManager>>,
+    enabled: bool,
+) -> Result<crate::global_shortcuts::GlobalShortcutsStatus, String> {
+    global_shortcuts.set_enabled(enabled, app, Arc::clone(engine.inner()))
 }
 
 #[tauri::command]

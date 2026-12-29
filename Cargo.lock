@@ -2717,7 +2717,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "piano-tect-tauri"
+name = "piangotech"
 version = "0.1.0"
 dependencies = [
  "cpal",
@@ -2730,6 +2730,7 @@ dependencies = [
  "sha2 0.10.9",
  "tauri",
  "tauri-build",
+ "x11",
 ]
 
 [[package]]
