@@ -1,7 +1,7 @@
 # Agent Handoff Document (`HANDOFF.md`)
 
 ## 1. Objetivo Geral
-Desenvolver o **PiangoTech**, um software de piano virtual profissional para Linux baseado em modelagem física (Rust + Tauri 2 + React + TypeScript), com paridade funcional verificável com o Pianoteq 9.3.1.
+Desenvolver o **Piangutec**, um software de piano virtual profissional para Linux baseado em modelagem física (Rust + Tauri 2 + React + TypeScript), com paridade funcional verificável com o Pianoteq 9.3.1.
 
 ## 2. Arquitetura Atual
 - **Sysroot Linux**: `.sysroot/` gerado por `scripts/setup-dev-sysroot.sh`. Sempre executar comandos Rust/Tauri com `./scripts/with-sysroot.sh ...`.

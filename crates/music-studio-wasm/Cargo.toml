@@ -2,7 +2,7 @@
 name = "music-studio-wasm"
 version = "0.1.0"
 edition = "2021"
-description = "WebAssembly bindings for PiangoTech Web Edition"
+description = "WebAssembly bindings for Piangutec Web Edition"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

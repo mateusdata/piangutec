@@ -116,7 +116,7 @@ pub fn resolve_virtual_note_velocity(raw_velocity: u8, curve: &[[f32; 2]]) -> (u
 }
 
 /// Complete portable studio runtime owning physical piano synth, effects chain,
-/// PiangoTech / NKM/NKI / Yamaha .STY arranger, MIDI router/recorder/player,
+/// Piangutec / NKM/NKI / Yamaha .STY arranger, MIDI router/recorder/player,
 /// presets, and offline WAV exporter.
 pub struct PortableAudioEngine {
     pub sample_rate: f32,

@@ -119,5 +119,5 @@ pub fn run() {
             commands::list_imported_packages,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running PiangoTech application");
+        .expect("error while running Piangutec application");
 }

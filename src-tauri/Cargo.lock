@@ -2663,7 +2663,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "piangotech"
+name = "piangutec"
 version = "0.1.0"
 dependencies = [
  "cpal",

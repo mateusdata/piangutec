@@ -1,4 +1,4 @@
-# Architecture — PiangoTech
+# Architecture — Piangutec
 
 ## 1. Princípios Arquiteturais
 1. **Separação estrita entre Thread de Áudio e UI**: A thread de callback de áudio (`cpal`) não realiza alocações dinâmicas no hot-path nem bloqueios em mutexes da UI; atualizações de parâmetros e notas chegam via canal assíncrono (`mpsc`) e telemetria é publicada via `try_write`.

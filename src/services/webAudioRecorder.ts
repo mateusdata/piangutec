@@ -14,7 +14,7 @@ function softLimit(x: number): number {
 function generateRecordingFilename(): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `PiangoTech_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(
+  return `Piangutec_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(
     d.getHours(),
   )}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.wav`;
 }
@@ -295,7 +295,7 @@ export class WebAudioRecorder {
 function generateVideoFilename(ext: string): string {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `PiangoTech_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(
+  return `Piangutec_${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(
     d.getHours(),
   )}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.${ext}`;
 }

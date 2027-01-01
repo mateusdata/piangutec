@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for PiangoTech main window",
+  "description": "Default capability for Piangutec main window",
   "windows": ["main"],
   "permissions": [
     "core:default"

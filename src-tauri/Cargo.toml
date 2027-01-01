@@ -1,8 +1,8 @@
 [package]
-name = "piangotech"
+name = "piangutec"
 version = "0.1.0"
-description = "PiangoTech — Physical Modeling Virtual Piano & Arranger Studio"
-authors = ["PiangoTech Contributors"]
+description = "Piangutec — Physical Modeling Virtual Piano & Arranger Studio"
+authors = ["Piangutec Contributors"]
 edition = "2021"
 
 [lib]

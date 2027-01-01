@@ -249,13 +249,13 @@ export function ArrangerTopbar({
   const activeStyleLabel =
     styles[activeStyleIndex]?.name ||
     packageOptions.find((opt) => opt.value === activePackagePath)?.label ||
-    "PiangoTech";
+    "Piangutec";
 
   return (
     <header className={`topbar${mobileMenuOpen ? " mobile-drawer-open" : ""}`}>
       <div className="mobile-topbar-bar">
         <div className="mobile-topbar-left">
-          <div className="brand-badge" title="PiangoTech" aria-label="PiangoTech">
+          <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
             PT
           </div>
           <span className="mobile-topbar-title" title={activeStyleLabel}>
@@ -323,7 +323,7 @@ export function ArrangerTopbar({
 
       <div className={`topbar-controls-host${mobileMenuOpen ? " open" : ""}`}>
         <div className="mobile-drawer-header">
-          <span>Opções — PiangoTech</span>
+          <span>Opções — Piangutec</span>
           <button
             type="button"
             className="btn btn-xs mobile-drawer-close"
@@ -334,7 +334,7 @@ export function ArrangerTopbar({
           </button>
         </div>
         <div className="topbar-start-group">
-        <div className="brand-badge" title="PiangoTech" aria-label="PiangoTech">
+        <div className="brand-badge" title="Piangutec" aria-label="Piangutec">
           PT
         </div>
 

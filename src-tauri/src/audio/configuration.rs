@@ -75,7 +75,7 @@ pub(super) fn imported_instruments_dir() -> PathBuf {
         .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
         .unwrap_or_else(|| PathBuf::from("."));
-    root.join("PiangoTech").join("imported_instruments")
+    root.join("Piangutec").join("imported_instruments")
 }
 
 pub(super) fn persist_imported_instrument_file(source: &Path) -> Result<PathBuf, String> {

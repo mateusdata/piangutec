@@ -566,7 +566,7 @@ pub fn generate_recording_filename_with_ext(ext: &str) -> String {
         .unwrap_or_default()
         .as_secs();
     let (year, month, day, hour, minute, second) = unix_secs_to_utc_calendar(secs);
-    format!("PiangoTech_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}.{ext}")
+    format!("Piangutec_{year:04}-{month:02}-{day:02}_{hour:02}-{minute:02}-{second:02}.{ext}")
 }
 
 /// Howard Hinnant's civil-from-days algorithm (UTC).

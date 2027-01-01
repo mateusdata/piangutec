@@ -283,7 +283,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("PiangoTech Arranger App UI", () => {
+describe("Piangutec Arranger App UI", () => {
   it("edits velocity without touching other MIDI settings and saves after queued writes", async () => {
     setupTauriStateMocks([], buildMockArrangerState());
     const snapshot = buildMockSnapshot();
@@ -311,7 +311,7 @@ describe("PiangoTech Arranger App UI", () => {
   it("renders slim arranger header, searchable selectors, LCD screen, quick chords, and virtual keyboard in preview mode", () => {
     render(<App />);
 
-    expect(screen.getByLabelText("PiangoTech")).toBeInTheDocument();
+    expect(screen.getByLabelText("Piangutec")).toBeInTheDocument();
     expect(screen.getByLabelText("Music Package Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Style Selector")).toBeInTheDocument();
     expect(screen.getByLabelText("Upper 1 Instrument")).toBeInTheDocument();

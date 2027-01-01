@@ -47,6 +47,6 @@ jobs:
       - name: Upload the installer as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: piangotech-windows-x64-nsis
+          name: piangutec-windows-x64-nsis
           path: target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           if-no-files-found: error

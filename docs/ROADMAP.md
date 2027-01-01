@@ -1,4 +1,4 @@
-# Roadmap — PiangoTech
+# Roadmap — Piangutec
 
 ## Fase A — Reconhecimento & Sysroot (Concluída)
 - Inspeção do ambiente Linux (Rust 1.98.1, Node 24, PipeWire 1.6.8, Wayland/X11).

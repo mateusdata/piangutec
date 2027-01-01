@@ -814,7 +814,7 @@ export function App() {
 
   const handlePickKontaktDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador disponível no PiangoTech");
+      setStatusMsg("Importador disponível no Piangutec");
       return;
     }
     arrangerRevision.current++;
@@ -841,7 +841,7 @@ export function App() {
 
   const handlePickKontaktFolderDialog = useCallback(async () => {
     if (!engineClient.hasLiveBackend()) {
-      setStatusMsg("Importador de pasta disponível no PiangoTech");
+      setStatusMsg("Importador de pasta disponível no Piangutec");
       return;
     }
     arrangerRevision.current++;
@@ -1920,7 +1920,7 @@ export function App() {
       <footer className="keyboard-dock keyboard-dock-compact">
         <div className="app-build-version" aria-label="Versão de compilação">
           <span>
-            PiangoTech v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}
+            Piangutec v{typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.1.1"}
           </span>
           <span className="app-build-sep">•</span>
           <span>

@@ -6,8 +6,8 @@
 | Operation / Capability | Desktop (Tauri) | Web (Wasm + AudioWorklet) | Verification / Evidence | Browser Notes & Alternatives |
 | --- | --- | --- | --- | --- |
 | Physical Piano Synth + 10 FX + 10 Reverbs | `APPROVED` (CPAL) | `SUPPORTED` (AudioWorklet Wasm) | `engine::tests`, `tests/unit/wasm_parity.test.ts` (44.1/48 kHz, 128 vs 512 parity `< 1e-4`) | AudioContext unlocks on first user gesture (`pointerdown`/`keydown`). |
-| PiangoTech `.Music` single file import | `APPROVED` (zenity + `parse_music_file`) | `SUPPORTED` (`<input type="file">` + `parse_music_bytes`) | `WasmStudioEngine::load_music_package_bytes` | Local user files stay on-device; invalid files report explicit error. |
-| PiangoTech `.Music` temporary folder import (`Pasta .Music` + `×` clear) | `APPROVED` | `SUPPORTED` (`webkitdirectory`) | `WebEngineAdapter::pickMusicFolderDialog` | Temporary per session; clearing or reloading restores default state. |
+| Piangutec `.Music` single file import | `APPROVED` (zenity + `parse_music_file`) | `SUPPORTED` (`<input type="file">` + `parse_music_bytes`) | `WasmStudioEngine::load_music_package_bytes` | Local user files stay on-device; invalid files report explicit error. |
+| Piangutec `.Music` temporary folder import (`Pasta .Music` + `×` clear) | `APPROVED` | `SUPPORTED` (`webkitdirectory`) | `WebEngineAdapter::pickMusicFolderDialog` | Temporary per session; clearing or reloading restores default state. |
 | Yamaha `.STY` single / multi / folder import | `APPROVED` (auto system SF2) | `SUPPORTED` (`build_sty_package_from_bytes`) | `WasmStudioEngine::load_sty_files_packed` | Browser cannot read `/usr/share/sounds/sf2/`; user imports a local `.sf2` in Mixer first (explicit error if missing). |
 | SoundFont `.SF2` import & swap | `APPROVED` (`SoundFontBank::open`) | `SUPPORTED` (`SoundFontBank::from_bytes` + IndexedDB cache) | `WasmStudioEngine::load_soundfont_bytes` | Cached in IndexedDB when quota permits; quota errors fall back to RAM-only session. |
 | Standalone `.Instrument` import | `APPROVED` | `SUPPORTED` (`parse_instrument_bytes`) | `WasmStudioEngine::import_instrument_bytes` | Supports multi-file selection. |

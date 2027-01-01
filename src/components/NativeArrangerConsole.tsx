@@ -715,8 +715,8 @@ export function NativeArrangerConsole({
 
           {/* CENTER LCD COLUMN */}
           <div className="hw-col-center">
-            <div className="hw-yamaha-brand" aria-label="PiangoTech">
-              <span>PIANGOTECH</span>
+            <div className="hw-yamaha-brand" aria-label="Piangutec">
+              <span>PIANGUTEC</span>
             </div>
 
             <div className="hw-lcd-bezel">
@@ -1410,7 +1410,7 @@ export function NativeArrangerConsole({
                       type="button"
                       aria-label="Exit"
                       className="hw-btn"
-                      title="Encerrar PiangoTech"
+                      title="Encerrar Piangutec"
                       onClick={onExitApp}
                     />
                   </div>

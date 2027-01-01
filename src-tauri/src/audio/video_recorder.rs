@@ -202,12 +202,12 @@ impl VideoRecorder {
         let port = listener.local_addr().ok()?.port();
         let hub = Arc::clone(&self.frame_hub);
         std::thread::Builder::new()
-            .name("piangotech-mjpeg-server".to_string())
+            .name("piangutec-mjpeg-server".to_string())
             .spawn(move || {
                 for stream in listener.incoming().flatten() {
                     let hub_clone = Arc::clone(&hub);
                     let _ = std::thread::Builder::new()
-                        .name("piangotech-mjpeg-client".to_string())
+                        .name("piangutec-mjpeg-client".to_string())
                         .spawn(move || {
                             handle_mjpeg_client(stream, hub_clone);
                         });
@@ -530,8 +530,8 @@ impl VideoRecorder {
             .unwrap_or_default()
             .as_millis();
         let temp_dir = std::env::temp_dir();
-        let temp_video_path = temp_dir.join(format!("piangotech_vid_{stamp}.mkv"));
-        let temp_audio_path = temp_dir.join(format!("piangotech_aud_{stamp}.wav"));
+        let temp_video_path = temp_dir.join(format!("piangutec_vid_{stamp}.mkv"));
+        let temp_audio_path = temp_dir.join(format!("piangutec_aud_{stamp}.wav"));
 
         let all_cams = detect_all_cameras(&ffmpeg_bin);
         inner.cameras = all_cams
@@ -975,7 +975,7 @@ fn spawn_preview_only_ffmpeg(
     let stop_clone = Arc::clone(&reader_stop);
     let (first_tx, first_rx) = mpsc::channel();
     let reader_handle = std::thread::Builder::new()
-        .name("piangotech-cam-preview-reader".to_string())
+        .name("piangutec-cam-preview-reader".to_string())
         .spawn(move || {
             pump_mjpeg_stdout(stdout, frame_hub, stop_clone, Some(first_tx));
         })
@@ -1056,7 +1056,7 @@ fn spawn_camera_record_ffmpeg(
     let stop_clone = Arc::clone(&reader_stop);
     let (first_tx, first_rx) = mpsc::channel();
     let reader_handle = std::thread::Builder::new()
-        .name("piangotech-cam-rec-reader".to_string())
+        .name("piangutec-cam-rec-reader".to_string())
         .spawn(move || {
             pump_mjpeg_stdout(stdout, frame_hub, stop_clone, Some(first_tx));
         })

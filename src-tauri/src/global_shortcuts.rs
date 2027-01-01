@@ -182,7 +182,7 @@ fn start_platform_listener(
 
     let (init_tx, init_rx) = mpsc::channel::<Result<(), String>>();
     let handle = std::thread::Builder::new()
-        .name("piangotech-global-shortcuts-x11".to_string())
+        .name("piangutec-global-shortcuts-x11".to_string())
         .spawn(move || unsafe {
             let display = xlib::XOpenDisplay(ptr::null());
             if display.is_null() {
@@ -330,7 +330,7 @@ fn start_platform_listener(
 
     let (init_tx, init_rx) = mpsc::channel::<Result<(), String>>();
     let handle = std::thread::Builder::new()
-        .name("piangotech-global-shortcuts-win32".to_string())
+        .name("piangutec-global-shortcuts-win32".to_string())
         .spawn(move || unsafe {
             let specs: &[(i32, u32, u32, ShortcutAction)] = &[
                 (1, MOD_NOREPEAT, 0x70, ShortcutAction::TogglePlay), // F1

@@ -143,7 +143,7 @@ pub async fn export_demo_wav(
 ) -> Result<String, String> {
     let engine = Arc::clone(engine.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        let fname = filename.unwrap_or_else(|| "PiangoTech-demo.wav".to_string());
+        let fname = filename.unwrap_or_else(|| "Piangutec-demo.wav".to_string());
         let path = std::env::temp_dir().join(fname);
         engine.export_demo_wav(PathBuf::from(path))
     })
@@ -225,7 +225,7 @@ pub async fn pick_music_package_dialog(
         .arg("--title=Selecionar Ritmo / Pacote .Music ou .STY")
         .arg(format!("--filename={}", default_dir))
         .arg("--file-filter=Ritmos (*.Music *.Template *.sty *.prs *.sst *.bcs) | *.Music *.music *.Template *.template *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
-        .arg("--file-filter=PiangoTech (*.Music *.Template) | *.Music *.music *.Template *.template")
+        .arg("--file-filter=Piangutec (*.Music *.Template) | *.Music *.music *.Template *.template")
         .arg("--file-filter=Yamaha Style (*.sty *.prs *.sst *.bcs) | *.sty *.STY *.prs *.PRS *.sst *.SST *.bcs *.BCS")
         .arg("--file-filter=Todos os arquivos | *")
         .output()
@@ -431,7 +431,7 @@ pub async fn pick_instrument_dialog(
             .arg("--separator=\n")
             .arg("--title=Selecionar Timbre (.Instrument)")
             .arg(format!("--filename={}", default_dir))
-            .arg("--file-filter=PiangoTech Instrument (*.Instrument) | *.Instrument *.instrument")
+            .arg("--file-filter=Piangutec Instrument (*.Instrument) | *.Instrument *.instrument")
             .arg("--file-filter=Todos os arquivos | *")
             .output()
             .map_err(|e| format!("Falha ao abrir explorador de arquivos (zenity): {}", e))?;

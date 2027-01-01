@@ -141,7 +141,7 @@ impl CasmRule {
     }
 
     /// NKM/NKI sample maps may intentionally use keys outside the piano range.
-    /// Keep the legacy transposer unchanged for PiangoTech and SoundFont styles.
+    /// Keep the legacy transposer unchanged for Piangutec and SoundFont styles.
     pub fn transpose_note_kontakt(
         &self,
         raw_note: u8,
@@ -577,7 +577,7 @@ fn map_chord_interval(
     if iv == 0 {
         // When a non-bass Chord/Pad pattern is authored as a plain 3-note triad (Major=0 or Minor=8)
         // with no 7th in the source pattern, voice 7th/9th/dim7 chords by shifting root notes in
-        // chord tracks to the chord's 7th (matching PiangoTech / Yamaha Chord NTT voicing),
+        // chord tracks to the chord's 7th (matching Piangutec / Yamaha Chord NTT voicing),
         // while Bass keeps the solid root.
         let is_plain_triad_source = matches!(src_chord_type, 0 | 8);
         let target_is_seventh = matches!(

@@ -167,7 +167,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
     return merged;
   }, [activeNotes, pressedLocal]);
 
-  // 61-key arranger keyboard (C2=36..C7=96, PiangoTech octaves 3..8), or 105 extended
+  // 61-key arranger keyboard (C2=36..C7=96, Piangutec octaves 3..8), or 105 extended
   const minNote = extendedRange ? 12 : 36;
   const maxNote = extendedRange ? 116 : 96;
 
@@ -530,7 +530,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
       {row.whiteKeys.map((midi) => {
         const isC = midi % 12 === 0;
         const letter = NOTE_NAMES[midi % 12];
-        const displayOctave = Math.floor(midi / 12); // PiangoTech numbers C2 as 3..C7 as 8
+        const displayOctave = Math.floor(midi / 12); // Piangutec numbers C2 as 3..C7 as 8
         const octClass = `key-oct-${Math.min(8, Math.max(1, displayOctave))}`;
         const shortcutHint = KEY_HINT_BY_MIDI[midi];
         const isActive = activeSet.has(midi);

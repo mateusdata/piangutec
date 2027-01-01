@@ -575,7 +575,7 @@ export class WebEngineAdapter {
     await this.ensureReady();
     const sr = this.ctx?.sampleRate ?? 48000;
     const buffer = await this.rpc<ArrayBuffer>("export_demo_wav_bytes", { sampleRate: sr });
-    const outName = filename || "PiangoTech-demo.wav";
+    const outName = filename || "Piangutec-demo.wav";
     triggerWavDownload(buffer, outName);
     return outName;
   }
